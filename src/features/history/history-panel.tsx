@@ -21,6 +21,25 @@ interface HistoryEntry {
 
 const PAGE_SIZE = 10
 
+type TimeRange = "all" | "today" | "7d" | "30d"
+
+const TIME_RANGE_OPTIONS: Array<{ id: TimeRange; label: string }> = [
+  { id: "all", label: "全部" },
+  { id: "today", label: "今天" },
+  { id: "7d", label: "近 7 天" },
+  { id: "30d", label: "近 30 天" },
+]
+
+function getRangeStartTime(range: TimeRange): number {
+  if (range === "all") return 0
+  const now = new Date()
+  if (range === "today") {
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  }
+  const days = range === "7d" ? 7 : 30
+  return Date.now() - days * 24 * 60 * 60 * 1000
+}
+
 function formatHost(url: string): string {
   try {
     return new URL(url).hostname.replace(/^www\./, "")
@@ -59,6 +78,7 @@ function formatVisitTime(ts?: number): string {
 
 export function HistoryPanel() {
   const [query, setQuery] = React.useState("")
+  const [timeRange, setTimeRange] = React.useState<TimeRange>("all")
   const [allEntries, setAllEntries] = React.useState<HistoryEntry[]>([])
   const [loading, setLoading] = React.useState(true)
   const [page, setPage] = React.useState(1)
@@ -136,9 +156,14 @@ export function HistoryPanel() {
   }, [])
 
   const entries = React.useMemo(() => {
+    const startTs = getRangeStartTime(timeRange)
+    const timeFiltered =
+      startTs > 0
+        ? allEntries.filter((e) => (e.lastVisitTime ?? 0) >= startTs)
+        : allEntries
     const q = query.trim()
-    if (!q) return allEntries
-    return allEntries
+    if (!q) return timeFiltered
+    return timeFiltered
       .map((entry) => ({
         entry,
         score: fuzzyScore(q, [entry.title, entry.url]),
@@ -149,11 +174,11 @@ export function HistoryPanel() {
         return (b.entry.lastVisitTime ?? 0) - (a.entry.lastVisitTime ?? 0)
       })
       .map((x) => x.entry)
-  }, [allEntries, query])
+  }, [allEntries, query, timeRange])
 
   React.useEffect(() => {
     setPage(1)
-  }, [query])
+  }, [query, timeRange])
 
   const totalPages = Math.max(1, Math.ceil(entries.length / PAGE_SIZE))
   const safePage = Math.min(page, totalPages)
@@ -171,20 +196,39 @@ export function HistoryPanel() {
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-4 pb-16">
-      <div className="flex items-center justify-between gap-3">
-        <div className="relative max-w-xs flex-1">
-          <HugeiconsIcon
-            icon={Search01Icon}
-            size={15}
-            className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索历史记录…"
-            className="h-9 w-full rounded-xl border border-border bg-card pr-3 pl-9 text-sm text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none focus:border-ring"
-          />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative w-64 max-w-full">
+            <HugeiconsIcon
+              icon={Search01Icon}
+              size={15}
+              className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="搜索历史记录…"
+              className="h-9 w-full rounded-xl border border-border bg-card pr-3 pl-9 text-sm text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none focus:border-ring"
+            />
+          </div>
+          <div className="inline-flex items-center gap-0.5 rounded-xl bg-black/[0.045] p-0.5 dark:bg-white/[0.06]">
+            {TIME_RANGE_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setTimeRange(opt.id)}
+                className={cn(
+                  "rounded-lg px-2.5 py-1 text-xs font-medium transition-all",
+                  timeRange === opt.id
+                    ? "bg-card text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
         <span className="text-xs font-medium text-muted-foreground tabular-nums">
           {entries.length > 0
