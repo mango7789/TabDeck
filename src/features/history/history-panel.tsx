@@ -21,23 +21,18 @@ interface HistoryEntry {
 
 const PAGE_SIZE = 10
 
-type TimeRange = "all" | "today" | "7d" | "30d"
+function parseDateStart(dateStr: string): number {
+  if (!dateStr) return 0
+  const [y, m, d] = dateStr.split("-").map(Number)
+  if (!y || !m || !d) return 0
+  return new Date(y, m - 1, d, 0, 0, 0, 0).getTime()
+}
 
-const TIME_RANGE_OPTIONS: Array<{ id: TimeRange; label: string }> = [
-  { id: "all", label: "全部" },
-  { id: "today", label: "今天" },
-  { id: "7d", label: "近 7 天" },
-  { id: "30d", label: "近 30 天" },
-]
-
-function getRangeStartTime(range: TimeRange): number {
-  if (range === "all") return 0
-  const now = new Date()
-  if (range === "today") {
-    return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-  }
-  const days = range === "7d" ? 7 : 30
-  return Date.now() - days * 24 * 60 * 60 * 1000
+function parseDateEnd(dateStr: string): number {
+  if (!dateStr) return Infinity
+  const [y, m, d] = dateStr.split("-").map(Number)
+  if (!y || !m || !d) return Infinity
+  return new Date(y, m - 1, d, 23, 59, 59, 999).getTime()
 }
 
 function formatHost(url: string): string {
@@ -78,7 +73,8 @@ function formatVisitTime(ts?: number): string {
 
 export function HistoryPanel() {
   const [query, setQuery] = React.useState("")
-  const [timeRange, setTimeRange] = React.useState<TimeRange>("all")
+  const [startDate, setStartDate] = React.useState("")
+  const [endDate, setEndDate] = React.useState("")
   const [allEntries, setAllEntries] = React.useState<HistoryEntry[]>([])
   const [loading, setLoading] = React.useState(true)
   const [page, setPage] = React.useState(1)
@@ -156,11 +152,15 @@ export function HistoryPanel() {
   }, [])
 
   const entries = React.useMemo(() => {
-    const startTs = getRangeStartTime(timeRange)
-    const timeFiltered =
-      startTs > 0
-        ? allEntries.filter((e) => (e.lastVisitTime ?? 0) >= startTs)
-        : allEntries
+    const startTs = parseDateStart(startDate)
+    const endTs = parseDateEnd(endDate)
+    const hasTimeFilter = Boolean(startDate || endDate)
+    const timeFiltered = hasTimeFilter
+      ? allEntries.filter((e) => {
+          const ts = e.lastVisitTime ?? 0
+          return ts >= startTs && ts <= endTs
+        })
+      : allEntries
     const q = query.trim()
     if (!q) return timeFiltered
     return timeFiltered
@@ -174,11 +174,11 @@ export function HistoryPanel() {
         return (b.entry.lastVisitTime ?? 0) - (a.entry.lastVisitTime ?? 0)
       })
       .map((x) => x.entry)
-  }, [allEntries, query, timeRange])
+  }, [allEntries, query, startDate, endDate])
 
   React.useEffect(() => {
     setPage(1)
-  }, [query, timeRange])
+  }, [query, startDate, endDate])
 
   const totalPages = Math.max(1, Math.ceil(entries.length / PAGE_SIZE))
   const safePage = Math.min(page, totalPages)
@@ -212,22 +212,36 @@ export function HistoryPanel() {
               className="h-9 w-full rounded-xl border border-border bg-card pr-3 pl-9 text-sm text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none focus:border-ring"
             />
           </div>
-          <div className="inline-flex items-center gap-0.5 rounded-xl bg-black/[0.045] p-0.5 dark:bg-white/[0.06]">
-            {TIME_RANGE_OPTIONS.map((opt) => (
+          <div className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-2.5 text-xs text-muted-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+            <input
+              type="date"
+              aria-label="开始日期"
+              value={startDate}
+              max={endDate || undefined}
+              onChange={(e) => setStartDate(e.target.value)}
+              className="bg-transparent text-xs text-foreground outline-none"
+            />
+            <span className="text-muted-foreground/60">至</span>
+            <input
+              type="date"
+              aria-label="结束日期"
+              value={endDate}
+              min={startDate || undefined}
+              onChange={(e) => setEndDate(e.target.value)}
+              className="bg-transparent text-xs text-foreground outline-none"
+            />
+            {(startDate || endDate) && (
               <button
-                key={opt.id}
                 type="button"
-                onClick={() => setTimeRange(opt.id)}
-                className={cn(
-                  "rounded-lg px-2.5 py-1 text-xs font-medium transition-all",
-                  timeRange === opt.id
-                    ? "bg-card text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
+                onClick={() => {
+                  setStartDate("")
+                  setEndDate("")
+                }}
+                className="ml-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
               >
-                {opt.label}
+                重置
               </button>
-            ))}
+            )}
           </div>
         </div>
         <span className="text-xs font-medium text-muted-foreground tabular-nums">
