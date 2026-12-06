@@ -383,7 +383,7 @@ function QuickSearchInner({ onClose }: { onClose: () => void }) {
 
         <div
           ref={listRef}
-          className="td-scroll max-h-[54vh] overflow-y-auto p-2"
+          className="no-scrollbar max-h-[54vh] overflow-y-auto p-2"
         >
           {results.length === 0 ? (
             <div className="py-10 text-center text-xs text-muted-foreground">
