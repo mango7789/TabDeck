@@ -1,50 +1,154 @@
 import * as React from "react"
-import { HugeiconsIcon } from "@hugeicons/react"
 import {
+  DownloadIcon,
+  EditIcon,
+  FolderIcon,
+  LockIcon,
+  PlusIcon,
+  SearchIcon,
   StarIcon,
-  PlusSignIcon,
-  Delete02Icon,
-  Search01Icon,
-  PencilEdit01Icon,
-  Folder01Icon,
-  SquareLock02Icon,
-} from "@hugeicons/core-free-icons"
+  TrashIcon,
+  UnlockIcon,
+  UploadIcon,
+} from "@/components/icons"
 import { SimpleFavicon } from "@/components/simple-favicon"
-import { fuzzyScore } from "@/lib/fuzzy-match"
+import {
+  DropdownSelect,
+  type SelectOption,
+} from "@/components/ui/dropdown-select"
+import { EmptyState } from "@/components/ui/empty-state"
+import { Modal } from "@/components/ui/modal"
+import {
+  OpenStatusBadge,
+  useIsUrlOpen,
+} from "@/components/ui/open-status-badge"
+import { SearchInput } from "@/components/ui/search-input"
 import { cleanPageTitle } from "@/lib/clean-title"
-import { cn } from "@/lib/utils"
+import { fuzzyScorePrepared, prepareFuzzyQuery } from "@/lib/fuzzy-match"
+import { distributeMasonry, useResponsiveCols } from "@/lib/layout"
+import { openSmartLink } from "@/lib/open-or-focus-tab"
+import { cn, extractHostFast } from "@/lib/utils"
+import { useLockStore } from "@/stores/lock-store"
 import {
   getEffectiveStarFolder,
   inferStarFolder,
   useStarredStore,
   type StarredItem,
 } from "@/stores/starred-store"
-import { useLockStore } from "@/stores/lock-store"
 
-function formatHost(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "")
-  } catch {
-    return url
-  }
-}
+const StarItemRow = React.memo(function StarItemRow({
+  item,
+  groupName,
+  isDragging,
+  dropEdge,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onDragEnd,
+  onEdit,
+  onRequestDelete,
+}: {
+  item: StarredItem
+  groupName: string
+  isDragging: boolean
+  dropEdge: "before" | "after" | null
+  onDragStart: (e: React.DragEvent, itemId: string) => void
+  onDragOver: (
+    e: React.DragEvent,
+    groupName: string,
+    itemId: string
+  ) => void
+  onDrop: (e: React.DragEvent, groupName: string, itemId: string) => void
+  onDragEnd: () => void
+  onEdit: (item: StarredItem) => void
+  onRequestDelete: (item: StarredItem, groupName: string) => void
+}) {
+  const displayTitle = React.useMemo(
+    () => cleanPageTitle(item.title),
+    [item.title]
+  )
+  const isOpen = useIsUrlOpen(item.url)
 
-function useColCount(maxCols: number): number {
-  const calc = () => {
-    if (typeof window === "undefined") return maxCols
-    const w = window.innerWidth
-    if (w >= 1024) return maxCols
-    if (w >= 640) return Math.min(2, maxCols)
-    return 1
-  }
-  const [cols, setCols] = React.useState(calc)
-  React.useEffect(() => {
-    const onResize = () => setCols(calc())
-    window.addEventListener("resize", onResize)
-    return () => window.removeEventListener("resize", onResize)
-  }, [maxCols])
-  return cols
-}
+  return (
+    <div
+      draggable
+      onDragStart={(e) => onDragStart(e, item.id)}
+      onDragOver={(e) => onDragOver(e, groupName, item.id)}
+      onDrop={(e) => onDrop(e, groupName, item.id)}
+      onDragEnd={onDragEnd}
+      className={cn(
+        "group relative flex shrink-0 cursor-grab gap-1.5 rounded-lg pr-2 pl-4 transition-colors active:cursor-grabbing hover:bg-accent/80",
+        item.note ? "items-start py-1.5" : "h-[34px] items-center",
+        isDragging && "opacity-40"
+      )}
+    >
+      {dropEdge === "before" && (
+        <div className="pointer-events-none absolute top-0 right-2 left-4 h-0.5 rounded-full bg-primary" />
+      )}
+      {dropEdge === "after" && (
+        <div className="pointer-events-none absolute right-2 bottom-0 left-4 h-0.5 rounded-full bg-primary" />
+      )}
+      {isOpen && (
+        <OpenStatusBadge
+          className={cn(
+            "absolute left-[4px]",
+            item.note ? "top-[16px] -translate-y-1/2" : "top-1/2 -translate-y-1/2"
+          )}
+        />
+      )}
+      <a
+        href={item.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        draggable={false}
+        onClick={(e) =>
+          openSmartLink(e, item.url, { preferExistingTab: true })
+        }
+        className={cn(
+          "flex min-w-0 flex-1 gap-2.5 outline-none",
+          item.note ? "items-start" : "items-center"
+        )}
+      >
+        <div className={cn("shrink-0", item.note && "mt-0.5")}>
+          <SimpleFavicon url={item.url} title={displayTitle} size={16} />
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-[13.5px] text-foreground">
+            {displayTitle}
+          </span>
+          {item.note && (
+            <span className="truncate text-xs text-muted-foreground">
+              {item.note}
+            </span>
+          )}
+        </div>
+      </a>
+
+      <div className="flex h-6 shrink-0 items-center">
+        <div className="hidden items-center gap-0.5 group-hover:flex">
+          <button
+            type="button"
+            title="编辑页面 / 备注 / 分组"
+            aria-label="编辑页面"
+            onClick={() => onEdit(item)}
+            className="td-icon-btn"
+          >
+            <EditIcon size={13} />
+          </button>
+          <button
+            type="button"
+            title="取消收藏"
+            aria-label="取消收藏"
+            onClick={() => onRequestDelete(item, groupName)}
+            className="td-icon-btn td-icon-btn-danger"
+          >
+            <TrashIcon size={13} />
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+})
 
 export function StarredPanel() {
   const items = useStarredStore((s) => s.items)
@@ -57,13 +161,30 @@ export function StarredPanel() {
   const renameFolder = useStarredStore((s) => s.renameFolder)
   const deleteFolder = useStarredStore((s) => s.deleteFolder)
   const importData = useStarredStore((s) => s.importData)
+
   const lockedStarFolders = useLockStore((s) => s.lockedStarFolders)
   const revealedStarFolders = useLockStore((s) => s.revealedStarFolders)
   const toggleStarFolderLock = useLockStore((s) => s.toggleStarFolderLock)
   const toggleRevealStarFolder = useLockStore((s) => s.toggleRevealStarFolder)
 
   const fileInputRef = React.useRef<HTMLInputElement | null>(null)
+  const noticeTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  )
   const [backupNotice, setBackupNotice] = React.useState<string | null>(null)
+
+  const showNotice = React.useCallback((msg: string) => {
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current)
+    setBackupNotice(msg)
+    noticeTimerRef.current = setTimeout(() => setBackupNotice(null), 2600)
+  }, [])
+
+  React.useEffect(
+    () => () => {
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current)
+    },
+    []
+  )
 
   const handleExport = () => {
     const payload = {
@@ -79,7 +200,7 @@ export function StarredPanel() {
     const urlObj = URL.createObjectURL(blob)
     const a = document.createElement("a")
     a.href = urlObj
-    a.download = `tabdeck-stars-${new Date().toISOString().slice(0, 10)}.json`
+    a.download = `tabdeck-collections-${new Date().toISOString().slice(0, 10)}.json`
     a.click()
     URL.revokeObjectURL(urlObj)
   }
@@ -98,22 +219,27 @@ export function StarredPanel() {
         items: parsed.items,
         customFolders: parsed.customFolders,
       })
-      setBackupNotice(`已导入 ${added} 条新页面`)
-      setTimeout(() => setBackupNotice(null), 2500)
+      showNotice(`已导入 ${added} 条新页面`)
     } catch {
-      setBackupNotice("导入失败：JSON 格式无效")
-      setTimeout(() => setBackupNotice(null), 2500)
+      showNotice("导入失败：JSON 格式无效")
     }
   }
 
-  const colCount = useColCount(3)
+  const colCount = useResponsiveCols(3)
   const [query, setQuery] = React.useState("")
+  const deferredQuery = React.useDeferredValue(query)
+
   const [draggingId, setDraggingId] = React.useState<string | null>(null)
   const [dropTarget, setDropTarget] = React.useState<{
     folder: string
     itemId?: string
     position?: "before" | "after"
   } | null>(null)
+  const draggingIdRef = React.useRef(draggingId)
+  draggingIdRef.current = draggingId
+  const dropTargetRef = React.useRef(dropTarget)
+  dropTargetRef.current = dropTarget
+
   const [addOpen, setAddOpen] = React.useState(false)
   const [editing, setEditing] = React.useState<StarredItem | null>(null)
   const [folderModal, setFolderModal] = React.useState<
@@ -125,99 +251,194 @@ export function StarredPanel() {
     | null
   >(null)
   const [folderNameInput, setFolderNameInput] = React.useState("")
+  const [folderLockChecked, setFolderLockChecked] = React.useState(false)
 
   const [title, setTitle] = React.useState("")
   const [url, setUrl] = React.useState("")
   const [folder, setFolder] = React.useState("")
   const [note, setNote] = React.useState("")
 
-  const allFolders = React.useMemo(() => {
+  const folderOptions = React.useMemo<SelectOption[]>(() => {
     const set = new Set<string>(customFolders)
     for (const item of items) {
-      set.add(getEffectiveStarFolder(item))
+      const f = getEffectiveStarFolder(item)
+      if (f && f !== "未分类") set.add(f)
     }
-    return Array.from(set)
+    const list: SelectOption[] = Array.from(set).map((f) => ({
+      value: f,
+      label: f,
+    }))
+    list.push({ value: "未分类", label: "未分类" })
+    return list
   }, [items, customFolders])
 
+  const lockedSet = React.useMemo(
+    () => new Set(lockedStarFolders),
+    [lockedStarFolders]
+  )
+  const revealedSet = React.useMemo(
+    () => new Set(revealedStarFolders),
+    [revealedStarFolders]
+  )
+
   const grouped = React.useMemo(() => {
-    const q = query.trim()
-    const filtered = q
-      ? items.filter(
-          (item) =>
-            fuzzyScore(q, [
-              item.title,
-              item.url,
-              getEffectiveStarFolder(item),
-              item.note,
-            ]) > 0
-        )
-      : items
+    const tokens = prepareFuzzyQuery(deferredQuery)
+    const hasQuery = tokens.length > 0
 
     const map = new Map<string, StarredItem[]>()
-    if (!q) {
+    if (!hasQuery) {
       for (const cf of customFolders) {
         map.set(cf, [])
       }
     }
-    for (const item of filtered) {
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]!
       const key = getEffectiveStarFolder(item)
+      const isHidden = lockedSet.has(key) && !revealedSet.has(key)
+      // 隐私保护：遮罩状态下的上锁文件夹不参与模糊检索
+      if (hasQuery) {
+        if (isHidden) continue
+        if (
+          fuzzyScorePrepared(tokens, [item.title, item.url, key, item.note]) <=
+          0
+        ) {
+          continue
+        }
+      }
       const list = map.get(key)
       if (list) list.push(item)
       else map.set(key, [item])
     }
+
     return Array.from(map.entries()).sort(([a], [b]) => {
-      const aLocked = lockedStarFolders.includes(a) ? 1 : 0
-      const bLocked = lockedStarFolders.includes(b) ? 1 : 0
+      const aLocked = lockedSet.has(a) ? 1 : 0
+      const bLocked = lockedSet.has(b) ? 1 : 0
       if (aLocked !== bLocked) return aLocked - bLocked
       if (a === "未分类") return 1
       if (b === "未分类") return -1
       return 0
     })
-  }, [items, customFolders, query, lockedStarFolders])
+  }, [items, customFolders, deferredQuery, lockedSet, revealedSet])
 
-  const columns = React.useMemo(() => {
-    const cols: Array<Array<[string, StarredItem[]]>> = Array.from(
-      { length: colCount },
-      () => []
-    )
-    const heights = new Array<number>(colCount).fill(0)
-    for (const entry of grouped) {
-      let minIdx = 0
-      for (let i = 1; i < colCount; i++) {
-        if (heights[i]! < heights[minIdx]!) minIdx = i
-      }
-      cols[minIdx]!.push(entry)
-      heights[minIdx]! += 2 + Math.min(5, Math.max(1, entry[1].length))
-    }
-    return cols
-  }, [grouped, colCount])
+  const columns = React.useMemo(
+    () =>
+      distributeMasonry(
+        grouped,
+        colCount,
+        (entry) => 2 + Math.min(5, Math.max(1, entry[1].length))
+      ),
+    [grouped, colCount]
+  )
 
-  const openAdd = (presetFolder = "") => {
+  const openAdd = React.useCallback((presetFolder = "未分类") => {
     setEditing(null)
     setTitle("")
     setUrl("")
-    setFolder(presetFolder)
+    setFolder(presetFolder || "未分类")
     setNote("")
     setAddOpen(true)
-  }
+  }, [])
 
-  const openEdit = (item: StarredItem) => {
+  const openEdit = React.useCallback((item: StarredItem) => {
     setEditing(item)
     setTitle(item.title)
     setUrl(item.url)
-    setFolder(item.folder ?? "")
+    setFolder(getEffectiveStarFolder(item))
     setNote(item.note ?? "")
     setAddOpen(true)
-  }
+  }, [])
+
+  const handleRequestDeleteItem = React.useCallback(
+    (item: StarredItem, groupName: string) => {
+      setConfirmDelete({
+        kind: "item",
+        id: item.id,
+        title: cleanPageTitle(item.title),
+        folder: groupName,
+      })
+    },
+    []
+  )
+
+  const handleDragStart = React.useCallback(
+    (e: React.DragEvent, itemId: string) => {
+      e.dataTransfer.effectAllowed = "move"
+      e.dataTransfer.setData("text/plain", itemId)
+      setDraggingId(itemId)
+    },
+    []
+  )
+
+  const handleRowDragOver = React.useCallback(
+    (e: React.DragEvent, groupName: string, itemId: string) => {
+      e.preventDefault()
+      e.stopPropagation()
+      e.dataTransfer.dropEffect = "move"
+      if (draggingIdRef.current === itemId) {
+        setDropTarget(null)
+        return
+      }
+      const rect = e.currentTarget.getBoundingClientRect()
+      const position: "before" | "after" =
+        e.clientY - rect.top < rect.height / 2 ? "before" : "after"
+      setDropTarget((prev) =>
+        prev?.folder === groupName &&
+        prev.itemId === itemId &&
+        prev.position === position
+          ? prev
+          : { folder: groupName, itemId, position }
+      )
+    },
+    []
+  )
+
+  const handleRowDrop = React.useCallback(
+    (e: React.DragEvent, groupName: string, itemId: string) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const draggedId =
+        draggingIdRef.current || e.dataTransfer.getData("text/plain")
+      const curDrop = dropTargetRef.current
+      const pos =
+        curDrop?.itemId === itemId
+          ? curDrop.position ?? "before"
+          : "before"
+      setDraggingId(null)
+      setDropTarget(null)
+      if (draggedId && draggedId !== itemId) {
+        void moveStar(draggedId, groupName, itemId, pos)
+      }
+    },
+    [moveStar]
+  )
+
+  const handleDragEnd = React.useCallback(() => {
+    setDraggingId(null)
+    setDropTarget(null)
+  }, [])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!url.trim()) return
+    const fallbackTitle =
+      title.trim() || extractHostFast(url.trim()) || url.trim()
+    const targetFolder =
+      folder.trim() || inferStarFolder(url.trim()) || "未分类"
     if (editing) {
-      await updateStar(editing.id, { title, folder, note })
+      await updateStar(editing.id, {
+        title: fallbackTitle,
+        url,
+        folder: targetFolder,
+        note,
+      })
     } else {
-      if (!url.trim()) return
-      const fallbackTitle = title.trim() || formatHost(url.trim())
-      await addStar({ title: fallbackTitle, url, folder, note })
+      await addStar({
+        title: fallbackTitle,
+        url,
+        folder: targetFolder,
+        note,
+      })
     }
     setAddOpen(false)
     setEditing(null)
@@ -225,11 +446,24 @@ export function StarredPanel() {
 
   const handleFolderSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!folderModal || !folderNameInput.trim()) return
+    const clean = folderNameInput.trim()
+    if (!folderModal || !clean) return
     if (folderModal.mode === "create") {
-      await addFolder(folderNameInput)
+      await addFolder(clean)
+      if (folderLockChecked && !lockedSet.has(clean)) {
+        await toggleStarFolderLock(clean)
+      }
     } else {
-      await renameFolder(folderModal.oldName, folderNameInput)
+      const targetName = clean
+      if (clean !== folderModal.oldName) {
+        await renameFolder(folderModal.oldName, clean)
+      }
+      const currentlyLocked = useLockStore
+        .getState()
+        .lockedStarFolders.includes(targetName)
+      if (currentlyLocked !== folderLockChecked) {
+        await toggleStarFolderLock(targetName)
+      }
     }
     setFolderModal(null)
     setFolderNameInput("")
@@ -238,23 +472,16 @@ export function StarredPanel() {
   return (
     <div className="flex w-full min-w-0 flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="relative max-w-xs flex-1">
-          <HugeiconsIcon
-            icon={Search01Icon}
-            size={15}
-            className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索 Star 页面或文件夹…"
-            className="h-9 w-full rounded-xl border border-border bg-card pr-3 pl-9 text-sm text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none focus:border-ring"
-          />
-        </div>
-        <div className="flex items-center gap-2">
+        <SearchInput
+          value={query}
+          onChange={setQuery}
+          placeholder="搜索收藏"
+        />
+        <div className="flex flex-wrap items-center gap-2">
           {backupNotice && (
-            <span className="text-xs text-primary">{backupNotice}</span>
+            <span className="rounded-lg bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
+              {backupNotice}
+            </span>
           )}
           <input
             ref={fileInputRef}
@@ -266,34 +493,39 @@ export function StarredPanel() {
           <button
             type="button"
             onClick={handleExport}
-            className="inline-flex h-9 items-center rounded-xl border border-border bg-card px-3 text-xs font-medium text-muted-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors hover:bg-accent hover:text-foreground"
+            title="导出收藏备份 JSON"
+            className="td-btn text-muted-foreground hover:text-foreground"
           >
+            <DownloadIcon size={14} />
             导出
           </button>
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex h-9 items-center rounded-xl border border-border bg-card px-3 text-xs font-medium text-muted-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors hover:bg-accent hover:text-foreground"
+            title="从 JSON 导入收藏页面"
+            className="td-btn text-muted-foreground hover:text-foreground"
           >
+            <UploadIcon size={14} />
             导入
           </button>
           <button
             type="button"
             onClick={() => {
               setFolderNameInput("")
+              setFolderLockChecked(false)
               setFolderModal({ mode: "create" })
             }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-sm font-medium text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors hover:bg-accent"
+            className="td-btn"
           >
-            <HugeiconsIcon icon={Folder01Icon} size={14} aria-hidden="true" />
-            新建文件夹
+            <FolderIcon size={14} />
+            新建分组
           </button>
           <button
             type="button"
             onClick={() => openAdd()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-sm font-medium text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors hover:bg-accent"
+            className="td-btn-primary"
           >
-            <HugeiconsIcon icon={PlusSignIcon} size={14} aria-hidden="true" />
+            <PlusIcon size={14} />
             添加页面
           </button>
         </div>
@@ -301,21 +533,33 @@ export function StarredPanel() {
 
       {grouped.length === 0 ? (
         items.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border bg-card/60 px-6 py-16 text-center">
-            <div className="flex size-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
-              <HugeiconsIcon icon={StarIcon} size={20} aria-hidden="true" />
-            </div>
-            <p className="text-sm font-medium text-foreground">
-              还没有 Star 任何页面
-            </p>
-            <p className="max-w-sm text-xs text-muted-foreground">
-              可在 标签页 中一键 Star，或先点击上方 新建文件夹 整理自己的分类。
-            </p>
-          </div>
+          <EmptyState
+            icon={<StarIcon size={18} />}
+            title="还没有收藏任何页面"
+            description="可在标签页、历史记录或浏览器工具栏中一键收藏，也可使用快捷键 Option + S 快速收藏当前网页"
+            action={
+              <button
+                type="button"
+                onClick={() => openAdd()}
+                className="td-btn-primary"
+              >
+                <PlusIcon size={14} />
+                手动添加页面
+              </button>
+            }
+          />
         ) : (
-          <div className="py-12 text-center text-sm text-muted-foreground">
-            没有匹配 <strong className="text-foreground">{query}</strong> 的 Star 页面
-          </div>
+          <EmptyState
+            icon={<SearchIcon size={18} />}
+            title={
+              <>
+                没有匹配{" "}
+                <strong className="font-semibold">{query.trim()}</strong>{" "}
+                的收藏页面
+              </>
+            }
+            description="支持标题、网址、备注和分组名称检索（上锁隐藏分组不会在展开前被检索）"
+          />
         )
       ) : (
         <div
@@ -326,15 +570,20 @@ export function StarredPanel() {
             <div key={colIdx} className="flex min-w-0 flex-col gap-4">
               {colEntries.map(([groupName, groupItems]) => {
                 const isCustom = customFolders.includes(groupName)
-                const isLocked = lockedStarFolders.includes(groupName)
-                const isRevealed = revealedStarFolders.includes(groupName)
+                const isLocked = lockedSet.has(groupName)
+                const isRevealed = revealedSet.has(groupName)
                 const isHidden = isLocked && !isRevealed
                 const isCardDropHover =
-                  draggingId !== null && dropTarget?.folder === groupName
+                  !isHidden &&
+                  draggingId !== null &&
+                  dropTarget?.folder === groupName &&
+                  !dropTarget.itemId
+
                 return (
                   <section
                     key={groupName}
                     onDragOver={(e) => {
+                      if (isHidden) return
                       e.preventDefault()
                       e.dataTransfer.dropEffect = "move"
                       setDropTarget((prev) =>
@@ -343,7 +592,19 @@ export function StarredPanel() {
                           : { folder: groupName }
                       )
                     }}
+                    onDragLeave={(e) => {
+                      if (
+                        !e.currentTarget.contains(
+                          e.relatedTarget as Node | null
+                        )
+                      ) {
+                        setDropTarget((prev) =>
+                          prev?.folder === groupName ? null : prev
+                        )
+                      }
+                    }}
                     onDrop={(e) => {
+                      if (isHidden) return
                       e.preventDefault()
                       const draggedId =
                         draggingId || e.dataTransfer.getData("text/plain")
@@ -354,90 +615,78 @@ export function StarredPanel() {
                       }
                     }}
                     className={cn(
-                      "group/card flex flex-col gap-2 rounded-2xl border border-border bg-card p-4 shadow-[0_1px_3px_rgba(0,0,0,0.04)] transition-all hover:shadow-[0_6px_18px_rgba(0,0,0,0.06)]",
+                      "td-card-interactive group/card flex flex-col gap-2 px-3.5 py-4",
                       isCardDropHover &&
                         "border-primary/50 ring-2 ring-primary/20"
                     )}
                   >
-                    <div className="flex items-center justify-between gap-2 px-2 pb-1">
+                    <div className="flex h-7 items-center justify-between gap-2 pr-2 pl-4">
                       <div className="flex min-w-0 items-center gap-1.5">
                         {isHidden && (
-                          <HugeiconsIcon
-                            icon={SquareLock02Icon}
-                            size={14}
+                          <LockIcon
+                            size={13.5}
                             className="shrink-0 text-muted-foreground"
-                            aria-hidden="true"
                           />
                         )}
-                        <h2 className="truncate text-sm font-semibold text-foreground">
+                        <h2 className="truncate text-[13.5px] font-semibold text-foreground">
                           {groupName}
                         </h2>
-                        <span className="text-xs text-muted-foreground">
+                        <span className="text-xs text-muted-foreground tabular-nums">
                           {groupItems.length}
                         </span>
                       </div>
-                      <div className="flex items-center gap-0.5">
+
+                      <div className="flex shrink-0 items-center gap-0.5">
                         {isHidden ? (
                           <button
                             type="button"
-                            title="打开"
-                            aria-label="打开"
+                            title="展开查看"
+                            aria-label="展开查看"
                             onClick={() => toggleRevealStarFolder(groupName)}
-                            className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                            className="td-icon-btn"
                           >
-                            <HugeiconsIcon icon={SquareLock02Icon} size={14} />
+                            <LockIcon size={13.5} />
                           </button>
                         ) : (
-                          <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover/card:opacity-100">
+                          <div
+                            className={cn(
+                              "flex items-center gap-0.5 transition-opacity",
+                              isLocked && isRevealed
+                                ? "opacity-100"
+                                : "opacity-0 group-hover/card:opacity-100"
+                            )}
+                          >
                             <button
                               type="button"
-                              title="添加到此文件夹"
-                              aria-label="添加到此文件夹"
-                              onClick={() =>
-                                openAdd(groupName === "未分类" ? "" : groupName)
-                              }
-                              className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                              title="添加到此分组"
+                              aria-label="添加到此分组"
+                              onClick={() => openAdd(groupName)}
+                              className="td-icon-btn"
                             >
-                              <HugeiconsIcon icon={PlusSignIcon} size={13} />
+                              <PlusIcon size={13} />
                             </button>
                             <button
                               type="button"
-                              title="重命名文件夹"
-                              aria-label="重命名文件夹"
+                              title="编辑分组"
+                              aria-label="编辑分组"
                               onClick={() => {
                                 setFolderNameInput(groupName)
+                                setFolderLockChecked(isLocked)
                                 setFolderModal({
                                   mode: "rename",
                                   oldName: groupName,
                                 })
                               }}
-                              className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                              className="td-icon-btn"
                             >
-                              <HugeiconsIcon
-                                icon={PencilEdit01Icon}
-                                size={13}
-                              />
+                              <EditIcon size={13} />
                             </button>
-                            {isCustom && (
-                              <button
-                                type="button"
-                                title="移除自定义文件夹"
-                                aria-label="移除自定义文件夹"
-                                onClick={() =>
-                                  setConfirmDelete({
-                                    kind: "folder",
-                                    name: groupName,
-                                  })
-                                }
-                                className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-destructive"
-                              >
-                                <HugeiconsIcon icon={Delete02Icon} size={13} />
-                              </button>
-                            )}
                             <button
                               type="button"
-                              title="上锁"
-                              aria-label="上锁"
+                              title={isLocked ? "锁上隐藏" : "上锁隐藏此分组"}
+                              aria-label={
+                                isLocked ? "锁上隐藏" : "上锁隐藏此分组"
+                              }
                               onClick={() => {
                                 if (isLocked) {
                                   toggleRevealStarFolder(groupName)
@@ -445,173 +694,82 @@ export function StarredPanel() {
                                   void toggleStarFolderLock(groupName)
                                 }
                               }}
-                              className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                              className={cn(
+                                "td-icon-btn",
+                                isLocked && "text-primary hover:text-primary"
+                              )}
                             >
-                              <HugeiconsIcon
-                                icon={SquareLock02Icon}
-                                size={13}
-                              />
+                              {isLocked ? (
+                                <UnlockIcon size={13} />
+                              ) : (
+                                <LockIcon size={13} />
+                              )}
                             </button>
+                            {isCustom && (
+                              <button
+                                type="button"
+                                title="移除自定义分组"
+                                aria-label="移除自定义分组"
+                                onClick={() =>
+                                  setConfirmDelete({
+                                    kind: "folder",
+                                    name: groupName,
+                                  })
+                                }
+                                className="td-icon-btn td-icon-btn-danger"
+                              >
+                                <TrashIcon size={13} />
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
                     </div>
+
                     {isHidden ? (
                       <div
                         style={{
-                          height: `${Math.min(5, Math.max(1, groupItems.length)) * 38}px`,
+                          height: `${(() => {
+                            const n = Math.min(
+                              5,
+                              Math.max(1, groupItems.length)
+                            )
+                            return n * 34 + (n - 1) * 2
+                          })()}px`,
                         }}
-                        className="flex items-center justify-center text-muted-foreground/35 select-none"
+                        className="flex w-full items-center justify-center rounded-xl bg-muted/35 text-muted-foreground/40 select-none"
                         aria-hidden="true"
                       >
-                        <HugeiconsIcon icon={SquareLock02Icon} size={32} />
+                        <LockIcon size={26} />
                       </div>
                     ) : (
-                      <div className="no-scrollbar flex max-h-[192px] flex-col gap-0.5 overflow-y-auto">
-                      {groupItems.length === 0 ? (
-                        <p className="px-2 py-2 text-xs text-muted-foreground">
-                          可拖拽页面到此处
-                        </p>
-                      ) : (
-                        groupItems.map((item) => {
-                          const dropEdge =
-                            dropTarget?.folder === groupName &&
-                            dropTarget.itemId === item.id
-                              ? dropTarget.position ?? null
-                              : null
-                          return (
-                            <div
+                      <div className="no-scrollbar flex max-h-[178px] flex-col gap-0.5 overflow-y-auto">
+                        {groupItems.length === 0 ? (
+                          <p className="px-2 py-2.5 text-xs text-muted-foreground">
+                            可拖拽页面到此处，或点击右上角 + 添加
+                          </p>
+                        ) : (
+                          groupItems.map((item) => (
+                            <StarItemRow
                               key={item.id}
-                              draggable
-                              onDragStart={(e) => {
-                                e.dataTransfer.effectAllowed = "move"
-                                e.dataTransfer.setData("text/plain", item.id)
-                                setDraggingId(item.id)
-                              }}
-                              onDragOver={(e) => {
-                                e.preventDefault()
-                                e.stopPropagation()
-                                e.dataTransfer.dropEffect = "move"
-                                if (draggingId === item.id) {
-                                  setDropTarget(null)
-                                  return
-                                }
-                                const rect =
-                                  e.currentTarget.getBoundingClientRect()
-                                const position: "before" | "after" =
-                                  e.clientY - rect.top < rect.height / 2
-                                    ? "before"
-                                    : "after"
-                                setDropTarget((prev) =>
-                                  prev?.folder === groupName &&
-                                  prev.itemId === item.id &&
-                                  prev.position === position
-                                    ? prev
-                                    : {
-                                        folder: groupName,
-                                        itemId: item.id,
-                                        position,
-                                      }
-                                )
-                              }}
-                              onDrop={(e) => {
-                                e.preventDefault()
-                                e.stopPropagation()
-                                const draggedId =
-                                  draggingId ||
-                                  e.dataTransfer.getData("text/plain")
-                                const pos =
-                                  dropTarget?.itemId === item.id
-                                    ? dropTarget.position ?? "before"
-                                    : "before"
-                                setDraggingId(null)
-                                setDropTarget(null)
-                                if (draggedId && draggedId !== item.id) {
-                                  void moveStar(
-                                    draggedId,
-                                    groupName,
-                                    item.id,
-                                    pos
-                                  )
-                                }
-                              }}
-                              onDragEnd={() => {
-                                setDraggingId(null)
-                                setDropTarget(null)
-                              }}
-                              className={cn(
-                                "group relative flex cursor-grab items-start gap-1 rounded-lg px-2 py-1.5 transition-colors active:cursor-grabbing hover:bg-accent/80",
-                                draggingId === item.id && "opacity-40"
-                              )}
-                            >
-                              {dropEdge === "before" && (
-                                <div className="pointer-events-none absolute top-0 right-2 left-2 h-0.5 rounded-full bg-primary" />
-                              )}
-                              {dropEdge === "after" && (
-                                <div className="pointer-events-none absolute right-2 bottom-0 left-2 h-0.5 rounded-full bg-primary" />
-                              )}
-                              <a
-                                href={item.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                draggable={false}
-                                className="flex min-w-0 flex-1 items-start gap-2.5 outline-none"
-                              >
-                                <div className="mt-0.5 shrink-0">
-                                  <SimpleFavicon
-                                    url={item.url}
-                                    title={item.title}
-                                    size={16}
-                                  />
-                                </div>
-                                <div className="flex min-w-0 flex-1 flex-col">
-                                  <span className="truncate text-sm text-foreground">
-                                    {cleanPageTitle(item.title)}
-                                  </span>
-                                  {item.note && (
-                                    <span className="truncate text-xs text-muted-foreground">
-                                      {item.note}
-                                    </span>
-                                  )}
-                                </div>
-                              </a>
-                              <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-                                <button
-                                  type="button"
-                                  title="编辑 / 移动分组"
-                                  aria-label="编辑 / 移动分组"
-                                  onClick={() => openEdit(item)}
-                                  className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-card hover:text-foreground"
-                                >
-                                  <HugeiconsIcon
-                                    icon={PencilEdit01Icon}
-                                    size={13}
-                                  />
-                                </button>
-                                <button
-                                  type="button"
-                                  title="取消 Star"
-                                  aria-label="取消 Star"
-                                  onClick={() =>
-                                    setConfirmDelete({
-                                      kind: "item",
-                                      id: item.id,
-                                      title: cleanPageTitle(item.title),
-                                      folder: groupName,
-                                    })
-                                  }
-                                  className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-card hover:text-destructive"
-                                >
-                                  <HugeiconsIcon
-                                    icon={Delete02Icon}
-                                    size={13}
-                                  />
-                                </button>
-                              </div>
-                            </div>
-                          )
-                        })
-                      )}
+                              item={item}
+                              groupName={groupName}
+                              isDragging={draggingId === item.id}
+                              dropEdge={
+                                dropTarget?.folder === groupName &&
+                                dropTarget.itemId === item.id
+                                  ? dropTarget.position ?? null
+                                  : null
+                              }
+                              onDragStart={handleDragStart}
+                              onDragOver={handleRowDragOver}
+                              onDrop={handleRowDrop}
+                              onDragEnd={handleDragEnd}
+                              onEdit={openEdit}
+                              onRequestDelete={handleRequestDeleteItem}
+                            />
+                          ))
+                        )}
                       </div>
                     )}
                   </section>
@@ -622,200 +780,218 @@ export function StarredPanel() {
         </div>
       )}
 
-      {addOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
-          onClick={() => setAddOpen(false)}
-        >
-          <div
-            className="w-full max-w-md rounded-2xl border border-border bg-card p-5 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
-              <h3 className="text-base font-semibold text-foreground">
-                {editing ? "编辑页面" : "添加页面"}
-              </h3>
-              {!editing && (
-                <div className="flex flex-col gap-1">
-                  <label className="text-xs font-medium text-muted-foreground">
-                    网址
-                  </label>
-                  <input
-                    value={url}
-                    onChange={(e) => setUrl(e.target.value)}
-                    placeholder="https://..."
-                    autoFocus
-                    required
-                    className="h-9 rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-ring"
-                  />
-                </div>
-              )}
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-medium text-muted-foreground">
-                  标题
-                </label>
-                <input
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="选填"
-                  autoFocus={Boolean(editing)}
-                  className="h-9 rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-ring"
-                />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-medium text-muted-foreground">
-                  分组
-                </label>
-                <input
-                  value={folder}
-                  onChange={(e) => setFolder(e.target.value)}
-                  placeholder={inferStarFolder(url || editing?.url || "")}
-                  className="h-9 rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-ring"
-                />
-                {allFolders.filter((f) => f !== "未分类").length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-0.5">
-                    {allFolders
-                      .filter((f) => f !== "未分类")
-                      .map((f) => (
-                        <button
-                          key={f}
-                          type="button"
-                          onClick={() => setFolder(f)}
-                          className="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-                        >
-                          {f}
-                        </button>
-                      ))}
-                  </div>
-                )}
-              </div>
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setAddOpen(false)}
-                  className="rounded-lg border border-border px-3.5 py-1.5 text-sm font-medium text-foreground hover:bg-accent"
-                >
-                  取消
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-lg bg-primary px-3.5 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
-                >
-                  保存
-                </button>
-              </div>
-            </form>
+      <Modal
+        open={addOpen}
+        onClose={() => {
+          setAddOpen(false)
+          setEditing(null)
+        }}
+        title={editing ? "编辑收藏页面" : "添加收藏页面"}
+        maxWidth="md"
+      >
+        <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs font-medium text-muted-foreground">
+              网址
+            </label>
+            <input
+              value={url}
+              onChange={(e) => {
+                const next = e.target.value
+                setUrl(next)
+                if (!editing && folder === "未分类") {
+                  const inferred = inferStarFolder(next)
+                  if (inferred !== "未分类") setFolder(inferred)
+                }
+              }}
+              placeholder="https://..."
+              autoFocus={!editing}
+              required
+              className="td-input"
+            />
           </div>
-        </div>
-      )}
 
-      {folderModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
-          onClick={() => setFolderModal(null)}
-        >
-          <div
-            className="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <form onSubmit={handleFolderSubmit} className="flex flex-col gap-4">
-              <h3 className="text-base font-semibold text-foreground">
-                {folderModal.mode === "create"
-                  ? "新建文件夹"
-                  : "重命名文件夹"}
-              </h3>
-              <input
-                value={folderNameInput}
-                onChange={(e) => setFolderNameInput(e.target.value)}
-                placeholder="例如：重要文档 / 知识库 / 项目"
-                autoFocus
-                required
-                className="h-9 rounded-lg border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-ring"
-              />
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setFolderModal(null)}
-                  className="rounded-lg border border-border px-3.5 py-1.5 text-sm font-medium text-foreground hover:bg-accent"
-                >
-                  取消
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-lg bg-primary px-3.5 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
-                >
-                  确定
-                </button>
-              </div>
-            </form>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs font-medium text-muted-foreground">
+              标题
+            </label>
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="选填"
+              autoFocus={Boolean(editing)}
+              className="td-input"
+            />
           </div>
-        </div>
-      )}
-      {confirmDelete && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
-          onClick={() => setConfirmDelete(null)}
-        >
-          <div
-            className="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex flex-col gap-4">
-              <h3 className="text-base font-semibold text-foreground">
-                {confirmDelete.kind === "folder"
-                  ? "确认移除文件夹"
-                  : "确认移除"}
-              </h3>
-              <p className="text-sm break-all text-muted-foreground">
-                {confirmDelete.kind === "folder" ? (
-                  <>
-                    确定要移除文件夹{" "}
-                    <strong className="text-foreground">
-                      {confirmDelete.name}
-                    </strong>{" "}
-                    吗？（其中的页面会保留并退回默认分组）
-                  </>
-                ) : (
-                  <>
-                    确定要从{" "}
-                    <strong className="text-foreground">
-                      {confirmDelete.folder}
-                    </strong>{" "}
-                    移除{" "}
-                    <strong className="text-foreground">
-                      {confirmDelete.title}
-                    </strong>{" "}
-                    吗？
-                  </>
-                )}
-              </p>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(null)}
-                  className="rounded-lg border border-border px-3.5 py-1.5 text-sm font-medium text-foreground hover:bg-accent"
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (confirmDelete.kind === "folder") {
-                      await deleteFolder(confirmDelete.name)
-                    } else {
-                      await removeStar(confirmDelete.id)
-                    }
-                    setConfirmDelete(null)
-                  }}
-                  className="rounded-lg bg-destructive px-3.5 py-1.5 text-sm font-medium text-white hover:opacity-90"
-                >
-                  确认移除
-                </button>
-              </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs font-medium text-muted-foreground">
+              分组
+            </label>
+            <DropdownSelect
+              value={folder}
+              options={folderOptions}
+              onChange={setFolder}
+              placeholder="选择分组"
+              creatable
+              createLabel="新建分组"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs font-medium text-muted-foreground">
+              备注（选填）
+            </label>
+            <input
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="选填"
+              className="td-input"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setAddOpen(false)
+                setEditing(null)
+              }}
+              className="td-btn"
+            >
+              取消
+            </button>
+            <button type="submit" className="td-btn-primary">
+              保存
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(folderModal)}
+        onClose={() => setFolderModal(null)}
+        title={
+          folderModal?.mode === "create" ? "新建收藏分组" : "编辑收藏分组"
+        }
+      >
+        <form onSubmit={handleFolderSubmit} className="flex flex-col gap-3.5">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-xs font-medium text-muted-foreground">
+              分组名称
+            </label>
+            <input
+              value={folderNameInput}
+              onChange={(e) => setFolderNameInput(e.target.value)}
+              placeholder="分组名称"
+              autoFocus
+              required
+              className="td-input"
+            />
+          </div>
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-background px-3 py-2.5 select-none">
+            <div className="flex flex-col gap-0.5">
+              <span className="text-[13px] font-medium text-foreground">
+                默认隐私上锁
+              </span>
+              <span className="text-[11px] text-muted-foreground">
+                排在末尾并默认遮罩隐藏，关闭此项可恢复为普通分组
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              checked={folderLockChecked}
+              onChange={(e) => setFolderLockChecked(e.target.checked)}
+              className="size-4 accent-primary"
+            />
+          </label>
+          <div className="flex justify-end gap-2 pt-0.5">
+            <button
+              type="button"
+              onClick={() => setFolderModal(null)}
+              className="td-btn"
+            >
+              取消
+            </button>
+            <button type="submit" className="td-btn-primary">
+              确定
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(confirmDelete)}
+        onClose={() => setConfirmDelete(null)}
+        onConfirm={
+          confirmDelete
+            ? () => {
+                void (async () => {
+                  if (confirmDelete.kind === "folder") {
+                    await deleteFolder(confirmDelete.name)
+                  } else {
+                    await removeStar(confirmDelete.id)
+                  }
+                  setConfirmDelete(null)
+                })()
+              }
+            : undefined
+        }
+        title={
+          confirmDelete?.kind === "folder" ? "确认移除分组" : "确认取消收藏"
+        }
+      >
+        {confirmDelete && (
+          <div className="flex flex-col gap-4">
+            <p className="text-[13px] leading-relaxed break-all text-muted-foreground">
+              {confirmDelete.kind === "folder" ? (
+                <>
+                  确定要移除分组{" "}
+                  <strong className="font-semibold text-foreground">
+                    {confirmDelete.name}
+                  </strong>{" "}
+                  吗？其中的页面会完整保留并自动退回默认分组
+                </>
+              ) : (
+                <>
+                  确定要从{" "}
+                  <strong className="font-semibold text-foreground">
+                    {confirmDelete.folder}
+                  </strong>{" "}
+                  移除{" "}
+                  <strong className="font-semibold text-foreground">
+                    {confirmDelete.title}
+                  </strong>{" "}
+                  吗？
+                </>
+              )}
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(null)}
+                className="td-btn"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (confirmDelete.kind === "folder") {
+                    await deleteFolder(confirmDelete.name)
+                  } else {
+                    await removeStar(confirmDelete.id)
+                  }
+                  setConfirmDelete(null)
+                }}
+                className="td-btn-danger"
+              >
+                确认移除
+              </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   )
 }

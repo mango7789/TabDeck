@@ -1,4 +1,5 @@
 import { create } from "zustand"
+import { useLockStore } from "@/stores/lock-store"
 
 export interface SimpleBookmark {
   id: string
@@ -12,14 +13,26 @@ export interface SimpleFolder {
   bookmarks: SimpleBookmark[]
 }
 
+interface BookmarkSnapshot {
+  folders: SimpleFolder[]
+  looseBookmarks: SimpleBookmark[]
+}
+
 interface ChromeBookmarksState {
   folders: SimpleFolder[]
   looseBookmarks: SimpleBookmark[]
   loading: boolean
   hydrate: () => Promise<void>
-  createBookmark: (parentId: string, title: string, url: string) => Promise<void>
+  createBookmark: (
+    parentId: string,
+    title: string,
+    url: string
+  ) => Promise<void>
   createFolder: (title: string) => Promise<void>
-  updateNode: (id: string, changes: { title?: string; url?: string }) => Promise<void>
+  updateNode: (
+    id: string,
+    changes: { title?: string; url?: string }
+  ) => Promise<void>
   removeNode: (id: string, isFolder: boolean) => Promise<void>
   moveBookmark: (
     bookmarkId: string,
@@ -30,6 +43,7 @@ interface ChromeBookmarksState {
 }
 
 const BOOKMARK_BAR_ID = "1"
+const BOOKMARKS_CACHE_KEY = "bbb_bookmarks_cache_v1"
 
 function hasChromeBookmarks(): boolean {
   return typeof chrome !== "undefined" && Boolean(chrome.bookmarks)
@@ -43,11 +57,51 @@ function normalizeUrl(raw: string): string {
     : `https://${trimmed}`
 }
 
-function collectBookmarks(node: chrome.bookmarks.BookmarkTreeNode): SimpleBookmark[] {
+function readCachedBookmarks(): {
+  snapshot: BookmarkSnapshot
+  hasCache: boolean
+} {
+  try {
+    const raw = localStorage.getItem(BOOKMARKS_CACHE_KEY)
+    if (!raw) {
+      return {
+        snapshot: { folders: [], looseBookmarks: [] },
+        hasCache: false,
+      }
+    }
+    const parsed = JSON.parse(raw) as Partial<BookmarkSnapshot>
+    if (
+      Array.isArray(parsed.folders) &&
+      Array.isArray(parsed.looseBookmarks)
+    ) {
+      return {
+        snapshot: {
+          folders: parsed.folders,
+          looseBookmarks: parsed.looseBookmarks,
+        },
+        hasCache: true,
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return {
+    snapshot: { folders: [], looseBookmarks: [] },
+    hasCache: false,
+  }
+}
+
+function collectBookmarks(
+  node: chrome.bookmarks.BookmarkTreeNode
+): SimpleBookmark[] {
   const out: SimpleBookmark[] = []
   for (const child of node.children ?? []) {
     if (child.url) {
-      out.push({ id: child.id, title: child.title || child.url, url: child.url })
+      out.push({
+        id: child.id,
+        title: child.title || child.url,
+        url: child.url,
+      })
     } else if (child.children) {
       out.push(...collectBookmarks(child))
     }
@@ -55,10 +109,7 @@ function collectBookmarks(node: chrome.bookmarks.BookmarkTreeNode): SimpleBookma
   return out
 }
 
-async function readBookmarkBar(): Promise<{
-  folders: SimpleFolder[]
-  looseBookmarks: SimpleBookmark[]
-}> {
+async function readBookmarkBar(): Promise<BookmarkSnapshot> {
   if (!hasChromeBookmarks()) {
     return { folders: [], looseBookmarks: [] }
   }
@@ -84,30 +135,68 @@ async function readBookmarkBar(): Promise<{
   return { folders, looseBookmarks }
 }
 
+const initialCache = readCachedBookmarks()
+let lastSerialized = initialCache.hasCache
+  ? JSON.stringify(initialCache.snapshot)
+  : ""
 let listenersAttached = false
+let refreshTimer: ReturnType<typeof setTimeout> | null = null
+let dirtyWhileHidden = false
 
 export const useChromeBookmarksStore = create<ChromeBookmarksState>((set) => {
   const refresh = async () => {
-    const { folders, looseBookmarks } = await readBookmarkBar()
-    set({ folders, looseBookmarks, loading: false })
+    const next = await readBookmarkBar()
+    const serialized = JSON.stringify(next)
+    if (serialized === lastSerialized) {
+      set((s) => (s.loading ? { loading: false } : s))
+      return
+    }
+    lastSerialized = serialized
+    try {
+      localStorage.setItem(BOOKMARKS_CACHE_KEY, serialized)
+    } catch {
+      // ignore
+    }
+    set({
+      folders: next.folders,
+      looseBookmarks: next.looseBookmarks,
+      loading: false,
+    })
+  }
+
+  const scheduleRefresh = () => {
+    if (typeof document !== "undefined" && document.hidden) {
+      dirtyWhileHidden = true
+      return
+    }
+    if (refreshTimer !== null) clearTimeout(refreshTimer)
+    refreshTimer = setTimeout(() => {
+      refreshTimer = null
+      void refresh()
+    }, 32)
   }
 
   return {
-    folders: [],
-    looseBookmarks: [],
-    loading: true,
+    folders: initialCache.snapshot.folders,
+    looseBookmarks: initialCache.snapshot.looseBookmarks,
+    loading: !initialCache.hasCache && hasChromeBookmarks(),
 
     hydrate: async () => {
       if (!listenersAttached && hasChromeBookmarks()) {
         listenersAttached = true
-        const onMutate = () => {
-          void refresh()
+        chrome.bookmarks.onCreated.addListener(scheduleRefresh)
+        chrome.bookmarks.onRemoved.addListener(scheduleRefresh)
+        chrome.bookmarks.onChanged.addListener(scheduleRefresh)
+        chrome.bookmarks.onMoved.addListener(scheduleRefresh)
+        chrome.bookmarks.onChildrenReordered?.addListener(scheduleRefresh)
+        if (typeof document !== "undefined") {
+          document.addEventListener("visibilitychange", () => {
+            if (!document.hidden && dirtyWhileHidden) {
+              dirtyWhileHidden = false
+              void refresh()
+            }
+          })
         }
-        chrome.bookmarks.onCreated.addListener(onMutate)
-        chrome.bookmarks.onRemoved.addListener(onMutate)
-        chrome.bookmarks.onChanged.addListener(onMutate)
-        chrome.bookmarks.onMoved.addListener(onMutate)
-        chrome.bookmarks.onChildrenReordered?.addListener(onMutate)
       }
       await refresh()
     },
@@ -148,6 +237,7 @@ export const useChromeBookmarksStore = create<ChromeBookmarksState>((set) => {
       if (!hasChromeBookmarks()) return
       if (isFolder) {
         await chrome.bookmarks.removeTree(id)
+        void useLockStore.getState().removeBookmarkFolderLock(id)
       } else {
         await chrome.bookmarks.remove(id)
       }
@@ -176,8 +266,6 @@ export const useChromeBookmarksStore = create<ChromeBookmarksState>((set) => {
         }
       }
 
-      // Chrome's bookmarks.move counts target index before removing when moving
-      // downwards within the same parent folder.
       if (
         movingNode.parentId === targetFolderId &&
         movingNode.index !== undefined &&

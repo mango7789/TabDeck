@@ -1,27 +1,29 @@
 import * as React from "react"
-import { HugeiconsIcon } from "@hugeicons/react"
 import {
-  Bookmark02Icon,
+  BookmarkIcon,
+  ChartIcon,
+  ClockIcon,
+  CloseIcon,
+  LayersIcon,
   StarIcon,
-  Layers01Icon,
-  Clock01Icon,
-  Analytics01Icon,
-  Cancel01Icon,
-  PlusSignIcon,
-} from "@hugeicons/core-free-icons"
-import { SimpleBookmarksGrid } from "@/features/simple-bookmarks/simple-bookmarks-grid"
+  TabDeckLogo,
+  type IconProps,
+} from "@/components/icons"
 import {
-  OpenTabsPanel,
-  useOpenTabs,
-} from "@/features/open-tabs/open-tabs-panel"
-import { StarredPanel } from "@/features/starred-tab/starred-panel"
-import { HistoryPanel } from "@/features/history/history-panel"
-import { StatsPanel } from "@/features/stats/stats-panel"
+  SortableTabBar,
+  type SortableTabItem,
+} from "@/components/sortable-tab-bar"
 import { StarFolderPickerDialog } from "@/components/star-folder-picker-dialog"
+import { HistoryPanel } from "@/features/history/history-panel"
+import { OpenTabsPanel } from "@/features/open-tabs/open-tabs-panel"
+import { SimpleBookmarksGrid } from "@/features/simple-bookmarks/simple-bookmarks-grid"
+import { StarredPanel } from "@/features/starred-tab/starred-panel"
+import { StatsPanel } from "@/features/stats/stats-panel"
 import { useChromeBookmarksStore } from "@/stores/chrome-bookmarks-store"
-import { useStarredStore } from "@/stores/starred-store"
+import { useHistoryStore } from "@/stores/history-store"
 import { useLockStore } from "@/stores/lock-store"
-import { cn } from "@/lib/utils"
+import { useOpenTabsStore } from "@/stores/open-tabs-store"
+import { useStarredStore } from "@/stores/starred-store"
 
 type ActiveTab = "bookmarks" | "open" | "starred" | "history" | "stats"
 
@@ -34,18 +36,6 @@ const DEFAULT_TAB_ORDER: ActiveTab[] = [
 ]
 const TAB_ORDER_KEY = "bbb_tab_order_v1"
 const ACTIVE_TAB_KEY = "bbb_active_tab_v1"
-
-function readInitialActiveTab(): ActiveTab {
-  try {
-    const saved = localStorage.getItem(ACTIVE_TAB_KEY)
-    if (saved && DEFAULT_TAB_ORDER.includes(saved as ActiveTab)) {
-      return saved as ActiveTab
-    }
-  } catch {
-    // ignore
-  }
-  return readInitialTabOrder()[0] ?? "bookmarks"
-}
 
 function sanitizeOrder(raw: unknown): ActiveTab[] {
   if (!Array.isArray(raw)) return DEFAULT_TAB_ORDER
@@ -66,82 +56,51 @@ function readInitialTabOrder(): ActiveTab[] {
   return DEFAULT_TAB_ORDER
 }
 
-function isNewTabUrl(url?: string): boolean {
-  if (!url) return false
-  if (url.startsWith("chrome://newtab")) return true
-  if (
-    typeof chrome !== "undefined" &&
-    chrome.runtime?.id &&
-    url.startsWith(`chrome-extension://${chrome.runtime.id}/index.html`)
-  ) {
-    return true
+function readInitialActiveTab(): ActiveTab {
+  try {
+    const saved = localStorage.getItem(ACTIVE_TAB_KEY)
+    if (saved && DEFAULT_TAB_ORDER.includes(saved as ActiveTab)) {
+      return saved as ActiveTab
+    }
+  } catch {
+    // ignore
   }
-  return false
+  return readInitialTabOrder()[0] ?? "bookmarks"
 }
 
-function useOtherNewTabs() {
-  const [otherIds, setOtherIds] = React.useState<number[]>([])
-  const [dismissed, setDismissed] = React.useState(false)
-
-  React.useEffect(() => {
-    if (typeof chrome === "undefined" || !chrome.tabs) return
-
-    let alive = true
-    const check = async () => {
-      try {
-        const current = await chrome.tabs.getCurrent()
-        const currentId = current?.id
-        const list = await chrome.tabs.query({ currentWindow: true })
-        if (!alive) return
-        const ids = list
-          .filter(
-            (t) =>
-              t.id !== undefined &&
-              t.id !== currentId &&
-              isNewTabUrl(t.url)
-          )
-          .map((t) => t.id as number)
-        setOtherIds(ids)
-        if (ids.length === 0) setDismissed(false)
-      } catch {
-        // ignore
-      }
-    }
-
-    void check()
-    const onChange = () => {
-      void check()
-    }
-    chrome.tabs.onCreated.addListener(onChange)
-    chrome.tabs.onRemoved.addListener(onChange)
-    chrome.tabs.onUpdated.addListener(onChange)
-    return () => {
-      alive = false
-      chrome.tabs.onCreated.removeListener(onChange)
-      chrome.tabs.onRemoved.removeListener(onChange)
-      chrome.tabs.onUpdated.removeListener(onChange)
-    }
-  }, [])
-
-  const closeOthers = React.useCallback(async () => {
-    if (otherIds.length === 0 || typeof chrome === "undefined" || !chrome.tabs)
-      return
-    await chrome.tabs.remove(otherIds)
-    setOtherIds([])
-  }, [otherIds])
-
-  return {
-    count: dismissed ? 0 : otherIds.length,
-    closeOthers,
-    dismiss: () => setDismissed(true),
-  }
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  const tag = target.tagName
+  return (
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    target.isContentEditable
+  )
 }
 
 export function App() {
-  const [tabOrder, setTabOrder] = React.useState<ActiveTab[]>(readInitialTabOrder)
-  const [activeTab, setActiveTab] = React.useState<ActiveTab>(
-    readInitialActiveTab
+  const [tabOrder, setTabOrder] =
+    React.useState<ActiveTab[]>(readInitialTabOrder)
+  const tabOrderRef = React.useRef(tabOrder)
+  tabOrderRef.current = tabOrder
+
+  const [activeTab, setActiveTab] =
+    React.useState<ActiveTab>(readInitialActiveTab)
+
+  const hydrateBookmarks = useChromeBookmarksStore((s) => s.hydrate)
+  const hydrateStarred = useStarredStore((s) => s.hydrate)
+  const hydrateLock = useLockStore((s) => s.hydrate)
+  const startTabsSync = useOpenTabsStore((s) => s.startSync)
+  const ensureHistoryLoaded = useHistoryStore((s) => s.ensureLoaded)
+
+  const starredCount = useStarredStore((s) => s.items.length)
+  const openTabsCount = useOpenTabsStore((s) => s.tabs.length)
+  const otherNewTabCount = useOpenTabsStore((s) =>
+    s.dismissedOtherNewTabs ? 0 : s.otherNewTabIds.length
   )
+  const closeOtherNewTabs = useOpenTabsStore((s) => s.closeOtherNewTabs)
+  const dismissOtherNewTabs = useOpenTabsStore((s) => s.dismissOtherNewTabs)
 
   const handleSelectTab = React.useCallback((tab: ActiveTab) => {
     setActiveTab(tab)
@@ -151,20 +110,30 @@ export function App() {
       // ignore
     }
   }, [])
-  const [draggingTab, setDraggingTab] = React.useState<ActiveTab | null>(null)
-  const [createFolderTrigger, setCreateFolderTrigger] = React.useState(0)
-
-  const hydrateBookmarks = useChromeBookmarksStore((s) => s.hydrate)
-  const hydrateStarred = useStarredStore((s) => s.hydrate)
-  const hydrateLock = useLockStore((s) => s.hydrate)
-  const starredCount = useStarredStore((s) => s.items.length)
-  const openTabs = useOpenTabs()
-  const otherNewTabs = useOtherNewTabs()
 
   React.useEffect(() => {
     void hydrateBookmarks()
     void hydrateStarred()
     void hydrateLock()
+    startTabsSync()
+
+    if (typeof chrome !== "undefined" && chrome.tabs?.getCurrent) {
+      void chrome.tabs
+        .getCurrent()
+        .then((self) => {
+          if (
+            self?.id !== undefined &&
+            self.groupId !== undefined &&
+            self.groupId !== -1 &&
+            chrome.tabs.ungroup
+          ) {
+            return chrome.tabs.ungroup(self.id)
+          }
+          return undefined
+        })
+        .catch(() => {})
+    }
+
     if (typeof chrome !== "undefined" && chrome.storage?.sync) {
       void chrome.storage.sync.get(TAB_ORDER_KEY).then((res) => {
         if (res[TAB_ORDER_KEY]) {
@@ -178,7 +147,59 @@ export function App() {
         }
       })
     }
-  }, [hydrateBookmarks, hydrateStarred, hydrateLock])
+
+    // 若当前非历史/统计视图，延迟至浏览器真正空闲且前台可见时再预热基础历史列表，确保新开标签页首屏与书签点击 0 额外 IPC 开销
+    const timer = setTimeout(() => {
+      if (typeof document !== "undefined" && document.hidden) return
+      if ("requestIdleCallback" in window) {
+        window.requestIdleCallback(() => ensureHistoryLoaded(), {
+          timeout: 2000,
+        })
+      } else {
+        ensureHistoryLoaded()
+      }
+    }, 1200)
+    return () => clearTimeout(timer)
+  }, [
+    hydrateBookmarks,
+    hydrateStarred,
+    hydrateLock,
+    startTabsSync,
+    ensureHistoryLoaded,
+  ])
+
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) {
+        return
+      }
+      if (isEditableElement(e.target)) return
+      if (document.querySelector('[role="dialog"]')) return
+
+      if (e.key === "/") {
+        const searchEl = document.querySelector<HTMLInputElement>(
+          'input[data-tabdeck-search="true"]'
+        )
+        if (searchEl) {
+          e.preventDefault()
+          searchEl.focus()
+          searchEl.select()
+        }
+        return
+      }
+
+      const idx = Number(e.key) - 1
+      if (idx >= 0 && idx < tabOrderRef.current.length) {
+        const target = tabOrderRef.current[idx]
+        if (target) {
+          e.preventDefault()
+          handleSelectTab(target)
+        }
+      }
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [handleSelectTab])
 
   const persistTabOrder = React.useCallback((next: ActiveTab[]) => {
     setTabOrder(next)
@@ -192,150 +213,92 @@ export function App() {
     }
   }, [])
 
-  const handleTabDragEnter = (target: ActiveTab) => {
-    if (!draggingTab || draggingTab === target) return
-    setTabOrder((prev) => {
-      const fromIdx = prev.indexOf(draggingTab)
-      const toIdx = prev.indexOf(target)
-      if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return prev
-      const next = [...prev]
-      next.splice(fromIdx, 1)
-      next.splice(toIdx, 0, draggingTab)
-      return next
-    })
-  }
-
-  const tabMeta: Record<
-    ActiveTab,
-    { label: string; icon: typeof Bookmark02Icon; count?: number }
-  > = {
-    bookmarks: { label: "书签", icon: Bookmark02Icon },
-    open: {
-      label: "标签页",
-      icon: Layers01Icon,
-      count: openTabs.length > 0 ? openTabs.length : undefined,
-    },
-    starred: {
-      label: "Star",
-      icon: StarIcon,
-      count: starredCount > 0 ? starredCount : undefined,
-    },
-    history: { label: "历史", icon: Clock01Icon },
-    stats: { label: "统计", icon: Analytics01Icon },
-  }
+  const sortableTabs = React.useMemo<Array<SortableTabItem<ActiveTab>>>(() => {
+    const tabMeta: Record<
+      ActiveTab,
+      { label: string; icon: React.FC<IconProps>; count?: number }
+    > = {
+      bookmarks: { label: "书签", icon: BookmarkIcon },
+      open: {
+        label: "标签页",
+        icon: LayersIcon,
+        count: openTabsCount > 0 ? openTabsCount : undefined,
+      },
+      starred: {
+        label: "收藏",
+        icon: StarIcon,
+        count: starredCount > 0 ? starredCount : undefined,
+      },
+      history: { label: "历史", icon: ClockIcon },
+      stats: { label: "统计", icon: ChartIcon },
+    }
+    return tabOrder.map((id) => ({
+      id,
+      ...tabMeta[id],
+    }))
+  }, [tabOrder, openTabsCount, starredCount])
 
   return (
-    <div className="min-h-svh text-foreground">
-      <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-6 px-10 pt-12 pb-14 max-sm:px-4 max-sm:pt-8">
+    <div className="relative min-h-svh text-foreground">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-64 bg-[radial-gradient(ellipse_70%_90%_at_50%_-20%,rgba(0,113,227,0.065),transparent_70%)] dark:bg-[radial-gradient(ellipse_70%_90%_at_50%_-20%,rgba(10,132,255,0.09),transparent_70%)]"
+      />
+
+      <div className="relative mx-auto flex w-full max-w-[1080px] flex-col gap-5 px-8 pt-12 pb-10 max-sm:px-4 max-sm:pt-8">
         <header className="flex flex-wrap items-center justify-between gap-3">
-          <nav
-            role="tablist"
-            aria-label="页面视图"
-            className="inline-flex items-center gap-1 rounded-2xl bg-black/[0.045] p-1 dark:bg-white/[0.06]"
-          >
-            {tabOrder.map((tabId) => {
-              const meta = tabMeta[tabId]
-              const isSelected = activeTab === tabId
-              return (
-                <button
-                  key={tabId}
-                  type="button"
-                  role="tab"
-                  draggable
-                  aria-selected={isSelected}
-                  onClick={() => handleSelectTab(tabId)}
-                  onDragStart={(e) => {
-                    e.dataTransfer.effectAllowed = "move"
-                    e.dataTransfer.setData("text/plain", tabId)
-                    setDraggingTab(tabId)
-                  }}
-                  onDragOver={(e) => {
-                    e.preventDefault()
-                    e.dataTransfer.dropEffect = "move"
-                    handleTabDragEnter(tabId)
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault()
-                    persistTabOrder(tabOrder)
-                    setDraggingTab(null)
-                  }}
-                  onDragEnd={() => {
-                    persistTabOrder(tabOrder)
-                    setDraggingTab(null)
-                  }}
-                  className={cn(
-                    "inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-sm font-medium transition-all select-none",
-                    isSelected
-                      ? "bg-card text-foreground shadow-[0_1px_3px_rgba(0,0,0,0.08)]"
-                      : "text-muted-foreground hover:text-foreground",
-                    draggingTab === tabId && "scale-95 opacity-55 ring-2 ring-primary/40"
-                  )}
-                >
-                  <HugeiconsIcon
-                    icon={meta.icon}
-                    size={15}
-                    className={isSelected ? "text-primary" : undefined}
-                    aria-hidden="true"
-                  />
-                  {meta.label}
-                  {meta.count !== undefined && (
-                    <span
-                      className={cn(
-                        "ml-0.5 rounded-full px-1.5 text-[11px] tabular-nums",
-                        isSelected
-                          ? "bg-primary/10 text-primary"
-                          : "bg-black/[0.06] text-muted-foreground dark:bg-white/[0.08]"
-                      )}
-                    >
-                      {meta.count}
-                    </span>
-                  )}
-                </button>
-              )
-            })}
-          </nav>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <TabDeckLogo
+              size={34}
+              className="shrink-0 drop-shadow-[0_2px_6px_rgba(0,113,227,0.22)] select-none"
+            />
+            <SortableTabBar
+              items={sortableTabs}
+              activeId={activeTab}
+              onSelect={handleSelectTab}
+              onReorder={persistTabOrder}
+            />
+          </div>
 
           <div className="flex items-center gap-2">
-            {activeTab === "bookmarks" && (
-              <button
-                type="button"
-                onClick={() => setCreateFolderTrigger((n) => n + 1)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-sm font-medium text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors hover:bg-accent"
-              >
-                <HugeiconsIcon
-                  icon={PlusSignIcon}
-                  size={14}
-                  aria-hidden="true"
-                />
-                新建书签组
-              </button>
-            )}
-            {otherNewTabs.count > 0 && (
-              <div className="inline-flex items-center gap-2 rounded-xl border border-border bg-card/90 px-3 py-1.5 text-xs text-muted-foreground shadow-[0_1px_3px_rgba(0,0,0,0.04)] backdrop-blur-md">
-                <span>另外 {otherNewTabs.count} 个新标签页</span>
+            {otherNewTabCount > 0 ? (
+              <div className="inline-flex h-9 items-center gap-2 rounded-xl border border-border bg-card px-3 text-xs text-muted-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+                <span>另外 {otherNewTabCount} 个新标签页</span>
                 <button
                   type="button"
-                  onClick={() => void otherNewTabs.closeOthers()}
+                  onClick={() => void closeOtherNewTabs()}
                   className="rounded-lg bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
                 >
-                  关闭其他
+                  合并关闭
                 </button>
                 <button
                   type="button"
                   aria-label="忽略提示"
-                  onClick={otherNewTabs.dismiss}
-                  className="inline-flex size-5 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                  onClick={dismissOtherNewTabs}
+                  className="td-icon-btn -mr-1"
                 >
-                  <HugeiconsIcon icon={Cancel01Icon} size={12} />
+                  <CloseIcon size={12} />
                 </button>
+              </div>
+            ) : (
+              <div className="hidden items-center gap-1.5 text-[11px] text-muted-foreground/80 select-none md:inline-flex">
+                <kbd className="rounded border border-border bg-card px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                  1-5
+                </kbd>
+                <span>切换视图</span>
+                <span className="mx-1 opacity-40">·</span>
+                <kbd className="rounded border border-border bg-card px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                  /
+                </kbd>
+                <span>搜索</span>
               </div>
             )}
           </div>
         </header>
 
-        <main>
+        <main className="min-w-0">
           {activeTab === "open" ? (
-            <OpenTabsPanel tabs={openTabs} />
+            <OpenTabsPanel />
           ) : activeTab === "starred" ? (
             <StarredPanel />
           ) : activeTab === "history" ? (
@@ -343,10 +306,11 @@ export function App() {
           ) : activeTab === "stats" ? (
             <StatsPanel />
           ) : (
-            <SimpleBookmarksGrid createFolderTrigger={createFolderTrigger} />
+            <SimpleBookmarksGrid />
           )}
         </main>
       </div>
+
       <StarFolderPickerDialog />
     </div>
   )

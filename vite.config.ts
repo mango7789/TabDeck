@@ -11,7 +11,12 @@ export default defineConfig({
     },
   },
   build: {
+    target: "esnext",
     outDir: "dist",
+    cssCodeSplit: false,
+    modulePreload: {
+      polyfill: false,
+    },
     rollupOptions: {
       input: {
         index: path.resolve(__dirname, "index.html"),

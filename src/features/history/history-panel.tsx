@@ -1,186 +1,205 @@
 import * as React from "react"
-import { HugeiconsIcon } from "@hugeicons/react"
 import {
+  ClockIcon,
+  SearchIcon,
+  StarFilledIcon,
   StarIcon,
-  Search01Icon,
-  Delete02Icon,
-} from "@hugeicons/core-free-icons"
-import { SimpleFavicon } from "@/components/simple-favicon"
-import { PaginationBar } from "@/components/pagination-bar"
+  TrashIcon,
+} from "@/components/icons"
 import {
   DateRangePicker,
   type DateRange,
 } from "@/components/date-range-picker"
-import { useStarredStore } from "@/stores/starred-store"
-import { fuzzyScore } from "@/lib/fuzzy-match"
-import { cleanPageTitle } from "@/lib/clean-title"
+import { PaginationBar } from "@/components/pagination-bar"
+import { SimpleFavicon } from "@/components/simple-favicon"
+import { EmptyState } from "@/components/ui/empty-state"
+import { Modal } from "@/components/ui/modal"
+import {
+  OpenStatusBadge,
+  useIsUrlOpen,
+} from "@/components/ui/open-status-badge"
+import { SearchInput } from "@/components/ui/search-input"
+import { formatHistoryTimeFast } from "@/lib/date-format"
+import { fuzzyScorePrepared, prepareFuzzyQuery } from "@/lib/fuzzy-match"
+import { openSmartLink } from "@/lib/open-or-focus-tab"
 import { cn } from "@/lib/utils"
+import {
+  useHistoryStore,
+  type HistoryRecord,
+} from "@/stores/history-store"
+import { normalizeStarUrl, useStarredStore } from "@/stores/starred-store"
 
-interface HistoryEntry {
-  id: string
-  title: string
-  url: string
-  lastVisitTime?: number
-}
-
-const PAGE_SIZE = 10
+const PAGE_SIZE = 11
 
 function getStartOfDay(d: Date): number {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0).getTime()
+  return new Date(
+    d.getFullYear(),
+    d.getMonth(),
+    d.getDate(),
+    0,
+    0,
+    0,
+    0
+  ).getTime()
 }
 
 function getEndOfDay(d: Date): number {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999).getTime()
+  return new Date(
+    d.getFullYear(),
+    d.getMonth(),
+    d.getDate(),
+    23,
+    59,
+    59,
+    999
+  ).getTime()
 }
 
-function formatHost(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "")
-  } catch {
-    return url
-  }
-}
+const HistoryRow = React.memo(function HistoryRow({
+  entry,
+  onRequestDelete,
+}: {
+  entry: HistoryRecord
+  onRequestDelete: (entry: HistoryRecord) => void
+}) {
+  const normUrl = React.useMemo(
+    () => normalizeStarUrl(entry.url),
+    [entry.url]
+  )
+  const starred = useStarredStore((s) =>
+    normUrl ? s.starredUrlSet.has(normUrl) : false
+  )
+  const isOpen = useIsUrlOpen(entry.url)
+  const requestStar = useStarredStore((s) => s.requestStar)
+  const removeStar = useStarredStore((s) => s.removeStar)
+  const timeLabel = formatHistoryTimeFast(entry.lastVisitTime)
 
-function formatVisitTime(ts?: number): string {
-  if (!ts) return ""
-  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000))
-  if (diffSec < 60) return "刚刚"
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} 分钟前`
-  const d = new Date(ts)
-  const now = new Date()
-  const hh = String(d.getHours()).padStart(2, "0")
-  const mm = String(d.getMinutes()).padStart(2, "0")
-  if (
-    d.getFullYear() === now.getFullYear() &&
-    d.getMonth() === now.getMonth() &&
-    d.getDate() === now.getDate()
-  ) {
-    return `${hh}:${mm}`
-  }
-  const yesterday = new Date(now)
-  yesterday.setDate(now.getDate() - 1)
-  if (
-    d.getFullYear() === yesterday.getFullYear() &&
-    d.getMonth() === yesterday.getMonth() &&
-    d.getDate() === yesterday.getDate()
-  ) {
-    return `昨天 ${hh}:${mm}`
-  }
-  return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`
-}
+  return (
+    <div className="group relative flex h-[46px] items-center gap-3 pr-4 pl-5 transition-colors first:rounded-t-2xl last:rounded-b-2xl hover:bg-accent/60">
+      {isOpen && (
+        <OpenStatusBadge className="absolute top-1/2 left-[8px] -translate-y-1/2" />
+      )}
+      <a
+        href={entry.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(e) =>
+          openSmartLink(e, entry.url, { preferExistingTab: true })
+        }
+        className="flex min-w-0 flex-1 items-center gap-3 outline-none"
+      >
+        <SimpleFavicon url={entry.url} title={entry.title} size={18} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-[13.5px] font-medium text-foreground">
+            {entry.title}
+          </span>
+          <span className="truncate text-xs text-muted-foreground">
+            {entry.host}
+          </span>
+        </div>
+      </a>
+
+      <span className="hidden w-24 shrink-0 text-right text-xs text-muted-foreground tabular-nums sm:inline-block">
+        {timeLabel}
+      </span>
+
+      <button
+        type="button"
+        onClick={() => {
+          if (starred) {
+            void removeStar(entry.url)
+          } else {
+            requestStar({ title: entry.title, url: entry.url })
+          }
+        }}
+        className={cn(
+          "inline-flex h-7 w-[74px] shrink-0 items-center justify-center gap-1 rounded-lg border text-xs font-medium transition-colors",
+          starred
+            ? "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+            : "border-border bg-background/75 text-muted-foreground hover:bg-accent hover:text-foreground"
+        )}
+      >
+        {starred ? <StarFilledIcon size={12.5} /> : <StarIcon size={12.5} />}
+        {starred ? "已收藏" : "收藏"}
+      </button>
+
+      <button
+        type="button"
+        title="删除此条历史记录"
+        aria-label="删除此条历史记录"
+        onClick={() => onRequestDelete(entry)}
+        className="td-icon-btn td-icon-btn-danger size-7 opacity-0 group-hover:opacity-100"
+      >
+        <TrashIcon size={14} />
+      </button>
+    </div>
+  )
+})
 
 export function HistoryPanel() {
+  const allEntries = useHistoryStore((s) => s.entries)
+  const loading = useHistoryStore((s) => s.loading)
+  const ensureLoaded = useHistoryStore((s) => s.ensureLoaded)
+  const deleteEntryUrl = useHistoryStore((s) => s.deleteEntryUrl)
+
   const [query, setQuery] = React.useState("")
+  const deferredQuery = React.useDeferredValue(query)
   const [dateRange, setDateRange] = React.useState<DateRange | undefined>(
     undefined
   )
-  const [allEntries, setAllEntries] = React.useState<HistoryEntry[]>([])
-  const [loading, setLoading] = React.useState(true)
   const [page, setPage] = React.useState(1)
   const [confirmDelete, setConfirmDelete] = React.useState<{
     url: string
     title: string
   } | null>(null)
 
-  const items = useStarredStore((s) => s.items)
-  const isStarred = useStarredStore((s) => s.isStarred)
-  const requestStar = useStarredStore((s) => s.requestStar)
-  const removeStar = useStarredStore((s) => s.removeStar)
-  void items
-
   React.useEffect(() => {
-    if (typeof chrome === "undefined" || !chrome.history) {
-      setLoading(false)
-      return
-    }
-    let alive = true
-    const normalize = (res: chrome.history.HistoryItem[]): HistoryEntry[] =>
-      res
-        .filter(
-          (h): h is chrome.history.HistoryItem & { url: string } =>
-            Boolean(h.url) &&
-            !h.url!.startsWith("chrome-extension://") &&
-            !h.url!.startsWith("chrome://newtab")
-        )
-        .map((h) => ({
-          id: h.id,
-          title: cleanPageTitle(h.title || h.url),
-          url: h.url,
-          lastVisitTime: h.lastVisitTime,
-        }))
-
-    let bgTimer: ReturnType<typeof setTimeout> | undefined
-
-    void (async () => {
-      try {
-        // 第一阶段：先秒拉最近 100 条立即渲染，避免切进 Tab 时卡顿
-        const firstBatch = await chrome.history.search({
-          text: "",
-          startTime: 0,
-          maxResults: 100,
-        })
-        if (!alive) return
-        setAllEntries(normalize(firstBatch))
-        setLoading(false)
-
-        // 第二阶段：后台空闲时再补齐其余历史供搜索和翻页
-        if (firstBatch.length >= 100) {
-          bgTimer = setTimeout(async () => {
-            try {
-              const full = await chrome.history.search({
-                text: "",
-                startTime: 0,
-                maxResults: 100000,
-              })
-              if (!alive) return
-              setAllEntries(normalize(full))
-            } catch {
-              // ignore
-            }
-          }, 120)
-        }
-      } catch {
-        if (alive) setLoading(false)
-      }
-    })()
-
-    return () => {
-      alive = false
-      if (bgTimer) clearTimeout(bgTimer)
-    }
-  }, [])
+    ensureLoaded()
+  }, [ensureLoaded])
 
   const entries = React.useMemo(() => {
+    const hasDate = Boolean(dateRange?.from)
     const startTs = dateRange?.from ? getStartOfDay(dateRange.from) : 0
     const endTs = dateRange?.to
       ? getEndOfDay(dateRange.to)
       : dateRange?.from
         ? getEndOfDay(dateRange.from)
         : Infinity
-    const timeFiltered = dateRange?.from
-      ? allEntries.filter((e) => {
-          const ts = e.lastVisitTime ?? 0
-          return ts >= startTs && ts <= endTs
-        })
-      : allEntries
-    const q = query.trim()
-    if (!q) return timeFiltered
-    return timeFiltered
-      .map((entry) => ({
-        entry,
-        score: fuzzyScore(q, [entry.title, entry.url]),
-      }))
-      .filter((x) => x.score > 0)
-      .sort((a, b) => {
-        if (b.score !== a.score) return b.score - a.score
-        return (b.entry.lastVisitTime ?? 0) - (a.entry.lastVisitTime ?? 0)
-      })
-      .map((x) => x.entry)
-  }, [allEntries, query, dateRange])
+
+    const tokens = prepareFuzzyQuery(deferredQuery)
+    if (tokens.length === 0) {
+      if (!hasDate) return allEntries
+      return allEntries.filter(
+        (e) => e.lastVisitTime >= startTs && e.lastVisitTime <= endTs
+      )
+    }
+
+    const scored: Array<{ entry: HistoryRecord; score: number }> = []
+    for (let i = 0; i < allEntries.length; i++) {
+      const entry = allEntries[i]!
+      if (hasDate) {
+        if (entry.lastVisitTime < startTs || entry.lastVisitTime > endTs) {
+          continue
+        }
+      }
+      const score = fuzzyScorePrepared(tokens, [
+        entry.title,
+        entry.url,
+        entry.siteLabel,
+      ])
+      if (score > 0) scored.push({ entry, score })
+    }
+
+    scored.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score
+      return b.entry.lastVisitTime - a.entry.lastVisitTime
+    })
+    return scored.map((x) => x.entry)
+  }, [allEntries, deferredQuery, dateRange])
 
   React.useEffect(() => {
     setPage(1)
-  }, [query, dateRange])
+  }, [deferredQuery, dateRange])
 
   const totalPages = Math.max(1, Math.ceil(entries.length / PAGE_SIZE))
   const safePage = Math.min(page, totalPages)
@@ -190,30 +209,19 @@ export function HistoryPanel() {
     return entries.slice(start, start + PAGE_SIZE)
   }, [entries, safePage])
 
-  const handleDelete = async (url: string) => {
-    if (typeof chrome === "undefined" || !chrome.history) return
-    await chrome.history.deleteUrl({ url })
-    setAllEntries((prev) => prev.filter((item) => item.url !== url))
-  }
+  const handleRequestDelete = React.useCallback((entry: HistoryRecord) => {
+    setConfirmDelete({ url: entry.url, title: entry.title })
+  }, [])
 
   return (
-    <div className="flex w-full min-w-0 flex-col gap-4 pb-16">
+    <div className="flex w-full min-w-0 flex-col gap-3.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative w-64 max-w-full">
-            <HugeiconsIcon
-              icon={Search01Icon}
-              size={15}
-              className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索历史记录…"
-              className="h-9 w-full rounded-xl border border-border bg-card pr-3 pl-9 text-sm text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none focus:border-ring"
-            />
-          </div>
+          <SearchInput
+            value={query}
+            onChange={setQuery}
+            placeholder="搜索历史"
+          />
           <DateRangePicker value={dateRange} onChange={setDateRange} />
         </div>
         <span className="text-xs font-medium text-muted-foreground tabular-nums">
@@ -221,95 +229,49 @@ export function HistoryPanel() {
             ? `第 ${(safePage - 1) * PAGE_SIZE + 1}-${Math.min(
                 safePage * PAGE_SIZE,
                 entries.length
-              )} 条 / 共 ${entries.length} 条`
+              )} 条 · 共 ${entries.length.toLocaleString()} 条`
             : "0 条记录"}
         </span>
       </div>
 
       {loading ? null : entries.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border bg-card/60 px-6 py-16 text-center text-sm text-muted-foreground">
-          {query.trim() ? (
-            <>
-              没有匹配 <strong className="text-foreground">{query}</strong> 的历史记录
-            </>
-          ) : (
-            "暂无浏览历史"
-          )}
-        </div>
+        <EmptyState
+          icon={
+            query.trim() || dateRange?.from ? (
+              <SearchIcon size={18} />
+            ) : (
+              <ClockIcon size={18} />
+            )
+          }
+          title={
+            query.trim() ? (
+              <>
+                没有匹配{" "}
+                <strong className="font-semibold">{query.trim()}</strong>{" "}
+                的历史记录
+              </>
+            ) : dateRange?.from ? (
+              "所选日期范围内暂无浏览记录"
+            ) : (
+              "暂无浏览历史"
+            )
+          }
+          description={
+            query.trim() || dateRange?.from
+              ? "可尝试放宽关键词或清除日期范围筛选"
+              : undefined
+          }
+        />
       ) : (
         <>
-          <div className="flex flex-col divide-y divide-border rounded-2xl border border-border bg-card shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
-            {pageItems.map((entry) => {
-              const starred = isStarred(entry.url)
-              const timeLabel = formatVisitTime(entry.lastVisitTime)
-              return (
-                <div
-                  key={`${entry.id}-${entry.url}`}
-                  className="group flex items-center gap-3 px-4 py-2.5 transition-colors first:rounded-t-2xl last:rounded-b-2xl hover:bg-accent/60"
-                >
-                  <a
-                    href={entry.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex min-w-0 flex-1 items-center gap-3 outline-none"
-                  >
-                    <SimpleFavicon
-                      url={entry.url}
-                      title={entry.title}
-                      size={18}
-                    />
-                    <div className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-sm font-medium text-foreground">
-                        {entry.title}
-                      </span>
-                      <span className="truncate text-xs text-muted-foreground">
-                        {formatHost(entry.url)}
-                      </span>
-                    </div>
-                  </a>
-
-                  <span className="hidden w-24 shrink-0 text-right text-xs text-muted-foreground tabular-nums sm:inline-block">
-                    {timeLabel}
-                  </span>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (starred) {
-                        void removeStar(entry.url)
-                      } else {
-                        requestStar({ title: entry.title, url: entry.url })
-                      }
-                    }}
-                    className={cn(
-                      "inline-flex h-7 w-[76px] shrink-0 items-center justify-center gap-1 rounded-lg border text-xs font-medium transition-colors",
-                      starred
-                        ? "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                        : "border-border bg-background/70 text-muted-foreground hover:bg-accent hover:text-foreground"
-                    )}
-                  >
-                    <HugeiconsIcon
-                      icon={StarIcon}
-                      size={13}
-                      aria-hidden="true"
-                    />
-                    {starred ? "已 Star" : "Star"}
-                  </button>
-
-                  <button
-                    type="button"
-                    title="删除此条历史"
-                    aria-label="删除此条历史"
-                    onClick={() =>
-                      setConfirmDelete({ url: entry.url, title: entry.title })
-                    }
-                    className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-background hover:text-destructive"
-                  >
-                    <HugeiconsIcon icon={Delete02Icon} size={14} />
-                  </button>
-                </div>
-              )
-            })}
+          <div className="td-card flex flex-col divide-y divide-border">
+            {pageItems.map((entry) => (
+              <HistoryRow
+                key={`${entry.id}-${entry.url}`}
+                entry={entry}
+                onRequestDelete={handleRequestDelete}
+              />
+            ))}
           </div>
 
           <PaginationBar
@@ -319,46 +281,53 @@ export function HistoryPanel() {
           />
         </>
       )}
-      {confirmDelete && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
-          onClick={() => setConfirmDelete(null)}
-        >
-          <div
-            className="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex flex-col gap-4">
-              <h3 className="text-base font-semibold text-foreground">
-                确认删除历史记录
-              </h3>
-              <p className="text-sm break-all text-muted-foreground">
-                确定要从浏览历史中删除 <strong>{confirmDelete.title}</strong>{" "}
-                吗？此操作无法撤销。
-              </p>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(null)}
-                  className="rounded-lg border border-border px-3.5 py-1.5 text-sm font-medium text-foreground hover:bg-accent"
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await handleDelete(confirmDelete.url)
-                    setConfirmDelete(null)
-                  }}
-                  className="rounded-lg bg-destructive px-3.5 py-1.5 text-sm font-medium text-white hover:opacity-90"
-                >
-                  删除
-                </button>
-              </div>
+
+      <Modal
+        open={Boolean(confirmDelete)}
+        onClose={() => setConfirmDelete(null)}
+        onConfirm={
+          confirmDelete
+            ? () => {
+                void (async () => {
+                  await deleteEntryUrl(confirmDelete.url)
+                  setConfirmDelete(null)
+                })()
+              }
+            : undefined
+        }
+        title="确认删除历史记录"
+      >
+        {confirmDelete && (
+          <div className="flex flex-col gap-4">
+            <p className="text-[13px] leading-relaxed break-all text-muted-foreground">
+              确定要从 Chrome 浏览历史中删除{" "}
+              <strong className="font-semibold text-foreground">
+                {confirmDelete.title}
+              </strong>{" "}
+              吗？此操作无法撤销
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(null)}
+                className="td-btn"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await deleteEntryUrl(confirmDelete.url)
+                  setConfirmDelete(null)
+                }}
+                className="td-btn-danger"
+              >
+                确认删除
+              </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   )
 }

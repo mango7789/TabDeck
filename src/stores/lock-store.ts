@@ -7,37 +7,56 @@ interface PersistedLock {
   starFolders: string[]
 }
 
+function sanitizeArray(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const item of raw) {
+    if (typeof item === "string" && item && !seen.has(item)) {
+      seen.add(item)
+      out.push(item)
+    }
+  }
+  return out
+}
+
 function readLocal(): PersistedLock {
   try {
     const raw = localStorage.getItem(LOCK_STORAGE_KEY)
     if (!raw) return { bookmarkFolders: [], starFolders: [] }
     const parsed = JSON.parse(raw) as Partial<PersistedLock>
     return {
-      bookmarkFolders: Array.isArray(parsed.bookmarkFolders)
-        ? parsed.bookmarkFolders
-        : [],
-      starFolders: Array.isArray(parsed.starFolders) ? parsed.starFolders : [],
+      bookmarkFolders: sanitizeArray(parsed.bookmarkFolders),
+      starFolders: sanitizeArray(parsed.starFolders),
     }
   } catch {
     return { bookmarkFolders: [], starFolders: [] }
   }
 }
 
-async function writeLock(data: PersistedLock): Promise<void> {
+function writeLocal(data: PersistedLock): void {
   try {
     localStorage.setItem(LOCK_STORAGE_KEY, JSON.stringify(data))
   } catch {
     // ignore
   }
+}
+
+async function persistLock(data: PersistedLock): Promise<void> {
+  writeLocal(data)
   if (typeof chrome !== "undefined" && chrome.storage?.sync) {
-    await chrome.storage.sync.set({ [LOCK_STORAGE_KEY]: data })
+    try {
+      await chrome.storage.sync.set({ [LOCK_STORAGE_KEY]: data })
+    } catch {
+      // ignore quota or transient sync errors
+    }
   }
 }
 
 interface LockState {
   lockedBookmarkFolders: string[]
   lockedStarFolders: string[]
-  /** 仅存内存：当前新标签页内临时点开查看的已上锁卡片，刷新后自动恢复隐藏 */
+  /** 仅存当前标签页内存：临时点开查看的已上锁分组，刷新后自动恢复隐藏 */
   revealedBookmarkFolders: string[]
   revealedStarFolders: string[]
   hydrate: () => Promise<void>
@@ -45,9 +64,13 @@ interface LockState {
   toggleStarFolderLock: (folderName: string) => Promise<void>
   toggleRevealBookmarkFolder: (folderId: string) => void
   toggleRevealStarFolder: (folderName: string) => void
+  renameStarFolderLock: (oldName: string, newName: string) => Promise<void>
+  removeStarFolderLock: (folderName: string) => Promise<void>
+  removeBookmarkFolderLock: (folderId: string) => Promise<void>
 }
 
 const initial = readLocal()
+let listenerAttached = false
 
 export const useLockStore = create<LockState>((set, get) => ({
   lockedBookmarkFolders: initial.bookmarkFolders,
@@ -56,27 +79,48 @@ export const useLockStore = create<LockState>((set, get) => ({
   revealedStarFolders: [],
 
   hydrate: async () => {
-    if (typeof chrome !== "undefined" && chrome.storage?.sync) {
-      const res = await chrome.storage.sync.get(LOCK_STORAGE_KEY)
-      const remote = res[LOCK_STORAGE_KEY] as Partial<PersistedLock> | undefined
-      if (remote) {
+    if (
+      !listenerAttached &&
+      typeof chrome !== "undefined" &&
+      chrome.storage?.onChanged
+    ) {
+      listenerAttached = true
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area !== "sync" || !changes[LOCK_STORAGE_KEY]) return
+        const remote = changes[LOCK_STORAGE_KEY].newValue as
+          | Partial<PersistedLock>
+          | undefined
         const next: PersistedLock = {
-          bookmarkFolders: Array.isArray(remote.bookmarkFolders)
-            ? remote.bookmarkFolders
-            : [],
-          starFolders: Array.isArray(remote.starFolders)
-            ? remote.starFolders
-            : [],
+          bookmarkFolders: sanitizeArray(remote?.bookmarkFolders),
+          starFolders: sanitizeArray(remote?.starFolders),
         }
+        writeLocal(next)
         set({
           lockedBookmarkFolders: next.bookmarkFolders,
           lockedStarFolders: next.starFolders,
         })
-        try {
-          localStorage.setItem(LOCK_STORAGE_KEY, JSON.stringify(next))
-        } catch {
-          // ignore
+      })
+    }
+
+    if (typeof chrome !== "undefined" && chrome.storage?.sync) {
+      try {
+        const res = await chrome.storage.sync.get(LOCK_STORAGE_KEY)
+        const remote = res[LOCK_STORAGE_KEY] as
+          | Partial<PersistedLock>
+          | undefined
+        if (remote) {
+          const next: PersistedLock = {
+            bookmarkFolders: sanitizeArray(remote.bookmarkFolders),
+            starFolders: sanitizeArray(remote.starFolders),
+          }
+          writeLocal(next)
+          set({
+            lockedBookmarkFolders: next.bookmarkFolders,
+            lockedStarFolders: next.starFolders,
+          })
         }
+      } catch {
+        // ignore
       }
     }
   },
@@ -93,7 +137,7 @@ export const useLockStore = create<LockState>((set, get) => ({
         (id) => id !== folderId
       ),
     }))
-    await writeLock({
+    await persistLock({
       bookmarkFolders: nextBookmark,
       starFolders: get().lockedStarFolders,
     })
@@ -107,9 +151,11 @@ export const useLockStore = create<LockState>((set, get) => ({
       : [...cur, folderName]
     set((s) => ({
       lockedStarFolders: nextStar,
-      revealedStarFolders: s.revealedStarFolders.filter((n) => n !== folderName),
+      revealedStarFolders: s.revealedStarFolders.filter(
+        (n) => n !== folderName
+      ),
     }))
-    await writeLock({
+    await persistLock({
       bookmarkFolders: get().lockedBookmarkFolders,
       starFolders: nextStar,
     })
@@ -128,4 +174,56 @@ export const useLockStore = create<LockState>((set, get) => ({
         ? s.revealedStarFolders.filter((n) => n !== folderName)
         : [...s.revealedStarFolders, folderName],
     })),
+
+  renameStarFolderLock: async (oldName: string, newName: string) => {
+    const clean = newName.trim()
+    if (!clean || oldName === clean) return
+    const cur = get().lockedStarFolders
+    if (!cur.includes(oldName)) return
+    const nextStar = sanitizeArray(
+      cur.map((n) => (n === oldName ? clean : n))
+    )
+    set((s) => ({
+      lockedStarFolders: nextStar,
+      revealedStarFolders: sanitizeArray(
+        s.revealedStarFolders.map((n) => (n === oldName ? clean : n))
+      ),
+    }))
+    await persistLock({
+      bookmarkFolders: get().lockedBookmarkFolders,
+      starFolders: nextStar,
+    })
+  },
+
+  removeStarFolderLock: async (folderName: string) => {
+    const cur = get().lockedStarFolders
+    if (!cur.includes(folderName)) return
+    const nextStar = cur.filter((n) => n !== folderName)
+    set((s) => ({
+      lockedStarFolders: nextStar,
+      revealedStarFolders: s.revealedStarFolders.filter(
+        (n) => n !== folderName
+      ),
+    }))
+    await persistLock({
+      bookmarkFolders: get().lockedBookmarkFolders,
+      starFolders: nextStar,
+    })
+  },
+
+  removeBookmarkFolderLock: async (folderId: string) => {
+    const cur = get().lockedBookmarkFolders
+    if (!cur.includes(folderId)) return
+    const nextBookmark = cur.filter((id) => id !== folderId)
+    set((s) => ({
+      lockedBookmarkFolders: nextBookmark,
+      revealedBookmarkFolders: s.revealedBookmarkFolders.filter(
+        (id) => id !== folderId
+      ),
+    }))
+    await persistLock({
+      bookmarkFolders: nextBookmark,
+      starFolders: get().lockedStarFolders,
+    })
+  },
 }))

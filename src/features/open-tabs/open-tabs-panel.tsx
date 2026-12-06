@@ -1,185 +1,162 @@
 import * as React from "react"
-import { HugeiconsIcon } from "@hugeicons/react"
 import {
+  CloseIcon,
+  CopyCleanIcon,
+  LayersIcon,
+  SearchIcon,
+  StarFilledIcon,
   StarIcon,
-  Cancel01Icon,
-  Search01Icon,
-} from "@hugeicons/core-free-icons"
-import { SimpleFavicon } from "@/components/simple-favicon"
+} from "@/components/icons"
 import { PaginationBar } from "@/components/pagination-bar"
-import { useStarredStore } from "@/stores/starred-store"
-import { fuzzyScore } from "@/lib/fuzzy-match"
-import { cleanPageTitle } from "@/lib/clean-title"
+import { SimpleFavicon } from "@/components/simple-favicon"
+import { EmptyState } from "@/components/ui/empty-state"
+import { Modal } from "@/components/ui/modal"
+import { SearchInput } from "@/components/ui/search-input"
+import { formatTabTimeFast } from "@/lib/date-format"
+import { fuzzyScorePrepared, prepareFuzzyQuery } from "@/lib/fuzzy-match"
+import { distributeMasonry, useResponsiveCols } from "@/lib/layout"
 import { cn } from "@/lib/utils"
-
-export interface OpenTabEntry {
-  id: number
-  windowId: number
-  title: string
-  url: string
-  active: boolean
-  lastAccessed?: number
-}
+import {
+  useOpenTabsStore,
+  type OpenTabEntry,
+} from "@/stores/open-tabs-store"
+import { normalizeStarUrl, useStarredStore } from "@/stores/starred-store"
 
 const CARDS_PER_PAGE = 9
 
-function isTrackableTab(tab: chrome.tabs.Tab): tab is chrome.tabs.Tab & {
-  id: number
-  url: string
-} {
-  if (tab.id === undefined || !tab.url) return false
-  if (tab.url.startsWith("chrome://newtab")) return false
-  if (tab.url.startsWith("chrome-extension://")) return false
-  if (tab.url === "about:blank") return false
-  return true
-}
+const OpenTabRow = React.memo(function OpenTabRow({
+  tab,
+  onActivate,
+  onRequestClose,
+}: {
+  tab: OpenTabEntry
+  onActivate: (tab: OpenTabEntry) => void
+  onRequestClose: (tab: OpenTabEntry) => void
+}) {
+  const normUrl = React.useMemo(() => normalizeStarUrl(tab.url), [tab.url])
+  const starred = useStarredStore((s) =>
+    normUrl ? s.starredUrlSet.has(normUrl) : false
+  )
+  const requestStar = useStarredStore((s) => s.requestStar)
+  const removeStar = useStarredStore((s) => s.removeStar)
+  const timeLabel = formatTabTimeFast(tab.lastAccessed)
 
-function getDomainGroup(rawUrl: string): string {
-  try {
-    const u = new URL(rawUrl)
-    if (u.protocol === "chrome:") return "Chrome"
-    const host = u.hostname.toLowerCase().replace(/^www\./, "")
-    if (host.endsWith("feishu.cn") || host.endsWith("larksuite.com")) return "飞书"
-    if (host === "github.com" || host.endsWith(".github.com")) return "GitHub"
-    if (host === "mail.google.com") return "Gmail"
-    if (host === "gemini.google.com") return "Gemini"
-    if (host === "google.com" || host.endsWith(".google.com")) return "Google"
-    if (host.endsWith("youtube.com") || host === "youtu.be") return "YouTube"
-    if (host.endsWith("bilibili.com")) return "哔哩哔哩"
-    if (host.endsWith("xiaohongshu.com")) return "小红书"
-    if (host.endsWith("overleaf.com")) return "Overleaf"
-    if (host.endsWith("kaggle.com")) return "Kaggle"
-    if (host === "chatgpt.com" || host.endsWith("openai.com")) return "ChatGPT"
-    if (host.endsWith("claude.ai")) return "Claude"
-    return host || "其他"
-  } catch {
-    return "其他"
-  }
-}
+  return (
+    <div className="group flex h-[34px] shrink-0 items-center gap-1.5 rounded-lg px-2 transition-colors hover:bg-accent/80">
+      <button
+        type="button"
+        onClick={() => onActivate(tab)}
+        className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none"
+      >
+        {tab.active && (
+          <span
+            title="其所在窗口当前激活标签页"
+            className="size-1.5 shrink-0 rounded-full bg-primary"
+          />
+        )}
+        <span className="min-w-0 flex-1 truncate text-[13.5px] text-foreground">
+          {tab.title}
+        </span>
+      </button>
 
-function formatAccessedTime(ts?: number): string {
-  if (!ts) return ""
-  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000))
-  if (diffSec < 60) return "刚刚"
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}分钟前`
-  const d = new Date(ts)
-  const now = new Date()
-  const hh = String(d.getHours()).padStart(2, "0")
-  const mm = String(d.getMinutes()).padStart(2, "0")
-  if (
-    d.getFullYear() === now.getFullYear() &&
-    d.getMonth() === now.getMonth() &&
-    d.getDate() === now.getDate()
-  ) {
-    return `${hh}:${mm}`
-  }
-  return `${d.getMonth() + 1}/${d.getDate()}`
-}
+      <div
+        className={cn(
+          "shrink-0 items-center gap-0.5",
+          starred ? "flex" : "hidden group-hover:flex"
+        )}
+      >
+        <button
+          type="button"
+          title={starred ? "取消收藏" : "加入收藏"}
+          aria-label={starred ? "取消收藏" : "加入收藏"}
+          onClick={() => {
+            if (starred) {
+              void removeStar(tab.url)
+            } else {
+              requestStar({ title: tab.title, url: tab.url })
+            }
+          }}
+          className={cn(
+            "td-icon-btn",
+            starred &&
+              "text-amber-600 hover:bg-amber-500/12 hover:text-amber-600 dark:text-amber-400 dark:hover:text-amber-400"
+          )}
+        >
+          {starred ? <StarFilledIcon size={13} /> : <StarIcon size={13} />}
+        </button>
+        <button
+          type="button"
+          title="关闭此标签页"
+          aria-label="关闭此标签页"
+          onClick={() => onRequestClose(tab)}
+          className={cn(
+            "td-icon-btn td-icon-btn-danger",
+            starred && "hidden group-hover:inline-flex"
+          )}
+        >
+          <CloseIcon size={13} />
+        </button>
+      </div>
 
-function useColCount(maxCols: number): number {
-  const calc = () => {
-    if (typeof window === "undefined") return maxCols
-    const w = window.innerWidth
-    if (w >= 1024) return maxCols
-    if (w >= 640) return Math.min(2, maxCols)
-    return 1
-  }
-  const [cols, setCols] = React.useState(calc)
-  React.useEffect(() => {
-    const onResize = () => setCols(calc())
-    window.addEventListener("resize", onResize)
-    return () => window.removeEventListener("resize", onResize)
-  }, [maxCols])
-  return cols
-}
+      {timeLabel && (
+        <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums select-none">
+          {timeLabel}
+        </span>
+      )}
+    </div>
+  )
+})
 
-export function useOpenTabs(): OpenTabEntry[] {
-  const [tabs, setTabs] = React.useState<OpenTabEntry[]>([])
-
-  React.useEffect(() => {
-    if (typeof chrome === "undefined" || !chrome.tabs) return
-
-    let alive = true
-    const load = async () => {
-      try {
-        const list = await chrome.tabs.query({})
-        if (!alive) return
-        const filtered: OpenTabEntry[] = list
-          .filter(isTrackableTab)
-          .map((t) => ({
-            id: t.id,
-            windowId: t.windowId,
-            title: cleanPageTitle(t.title || t.url),
-            url: t.url,
-            active: Boolean(t.active),
-            lastAccessed: (t as chrome.tabs.Tab & { lastAccessed?: number })
-              .lastAccessed,
-          }))
-          .sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0))
-        setTabs(filtered)
-      } catch {
-        // ignore
-      }
-    }
-
-    void load()
-    const onChange = () => {
-      void load()
-    }
-    chrome.tabs.onCreated.addListener(onChange)
-    chrome.tabs.onRemoved.addListener(onChange)
-    chrome.tabs.onUpdated.addListener(onChange)
-    chrome.tabs.onMoved.addListener(onChange)
-    return () => {
-      alive = false
-      chrome.tabs.onCreated.removeListener(onChange)
-      chrome.tabs.onRemoved.removeListener(onChange)
-      chrome.tabs.onUpdated.removeListener(onChange)
-      chrome.tabs.onMoved.removeListener(onChange)
-    }
-  }, [])
-
-  return tabs
-}
-
-export function OpenTabsPanel({ tabs }: { tabs: OpenTabEntry[] }) {
+export function OpenTabsPanel() {
+  const tabs = useOpenTabsStore((s) => s.tabs)
   const [query, setQuery] = React.useState("")
+  const deferredQuery = React.useDeferredValue(query)
   const [page, setPage] = React.useState(1)
   const [confirmClose, setConfirmClose] = React.useState<{
     ids: number[]
     target: string
     count?: number
+    isDuplicateClean?: boolean
   } | null>(null)
-  const colCount = useColCount(3)
+  const colCount = useResponsiveCols(3)
 
-  const items = useStarredStore((s) => s.items)
-  const isStarred = useStarredStore((s) => s.isStarred)
-  const requestStar = useStarredStore((s) => s.requestStar)
-  const removeStar = useStarredStore((s) => s.removeStar)
-  void items
+  // 检测完全相同 URL 的重复打开标签页（保留最新访问的一份）
+  const duplicateTabIds = React.useMemo(() => {
+    const seen = new Set<string>()
+    const dupIds: number[] = []
+    for (let i = 0; i < tabs.length; i++) {
+      const t = tabs[i]!
+      const key = normalizeStarUrl(t.url)
+      if (!key) continue
+      if (seen.has(key)) {
+        dupIds.push(t.id)
+      } else {
+        seen.add(key)
+      }
+    }
+    return dupIds
+  }, [tabs])
 
   const filtered = React.useMemo(() => {
-    const q = query.trim()
-    if (!q) return tabs
+    const tokens = prepareFuzzyQuery(deferredQuery)
+    if (tokens.length === 0) return tabs
     return tabs.filter(
-      (t) => fuzzyScore(q, [t.title, t.url, getDomainGroup(t.url)]) > 0
+      (t) => fuzzyScorePrepared(tokens, [t.title, t.url, t.domainGroup]) > 0
     )
-  }, [tabs, query])
+  }, [tabs, deferredQuery])
 
   const groups = React.useMemo(() => {
     const map = new Map<string, OpenTabEntry[]>()
-    for (const tab of filtered) {
-      const key = getDomainGroup(tab.url)
-      const list = map.get(key)
+    for (let i = 0; i < filtered.length; i++) {
+      const tab = filtered[i]!
+      const list = map.get(tab.domainGroup)
       if (list) list.push(tab)
-      else map.set(key, [tab])
+      else map.set(tab.domainGroup, [tab])
     }
-    // 按每组最新访问时间倒序排列
-    return Array.from(map.entries()).sort(([, a], [, b]) => {
-      const maxA = Math.max(...a.map((t) => t.lastAccessed ?? 0))
-      const maxB = Math.max(...b.map((t) => t.lastAccessed ?? 0))
-      return maxB - maxA
-    })
+    // tabs 本身已按 lastAccessed 倒序，每组首项即为最新访问项
+    return Array.from(map.entries()).sort(
+      ([, a], [, b]) => (b[0]?.lastAccessed ?? 0) - (a[0]?.lastAccessed ?? 0)
+    )
   }, [filtered])
 
   const totalPages = Math.max(1, Math.ceil(groups.length / CARDS_PER_PAGE))
@@ -187,37 +164,37 @@ export function OpenTabsPanel({ tabs }: { tabs: OpenTabEntry[] }) {
 
   React.useEffect(() => {
     setPage(1)
-  }, [query])
+  }, [deferredQuery])
 
   const pageGroups = React.useMemo(() => {
     const start = (safePage - 1) * CARDS_PER_PAGE
     return groups.slice(start, start + CARDS_PER_PAGE)
   }, [groups, safePage])
 
-  const columns = React.useMemo(() => {
-    const cols: Array<Array<[string, OpenTabEntry[]]>> = Array.from(
-      { length: colCount },
-      () => []
-    )
-    const heights = new Array<number>(colCount).fill(0)
-    for (const entry of pageGroups) {
-      let minIdx = 0
-      for (let i = 1; i < colCount; i++) {
-        if (heights[i]! < heights[minIdx]!) minIdx = i
-      }
-      cols[minIdx]!.push(entry)
-      heights[minIdx]! += 2 + Math.min(5, entry[1].length)
-    }
-    return cols
-  }, [pageGroups, colCount])
+  const columns = React.useMemo(
+    () =>
+      distributeMasonry(
+        pageGroups,
+        colCount,
+        (entry) => 2 + Math.min(5, entry[1].length)
+      ),
+    [pageGroups, colCount]
+  )
 
-  const handleActivate = (tab: OpenTabEntry) => {
+  const handleActivate = React.useCallback((tab: OpenTabEntry) => {
     if (typeof chrome === "undefined" || !chrome.tabs) return
     void chrome.tabs.update(tab.id, { active: true })
     if (chrome.windows) {
       void chrome.windows.update(tab.windowId, { focused: true })
     }
-  }
+  }, [])
+
+  const handleRequestCloseSingle = React.useCallback((tab: OpenTabEntry) => {
+    setConfirmClose({
+      ids: [tab.id],
+      target: tab.title,
+    })
+  }, [])
 
   const executeClose = () => {
     if (!confirmClose || typeof chrome === "undefined" || !chrome.tabs) return
@@ -226,35 +203,54 @@ export function OpenTabsPanel({ tabs }: { tabs: OpenTabEntry[] }) {
   }
 
   return (
-    <div className="flex w-full min-w-0 flex-col gap-5 pb-16">
-      <div className="flex items-center justify-between gap-3">
-        <div className="relative max-w-xs flex-1">
-          <HugeiconsIcon
-            icon={Search01Icon}
-            size={15}
-            className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索当前标签页…"
-            className="h-9 w-full rounded-xl border border-border bg-card pr-3 pl-9 text-sm text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none focus:border-ring"
-          />
+    <div className="flex w-full min-w-0 flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SearchInput
+          value={query}
+          onChange={setQuery}
+          placeholder="搜索标签页"
+        />
+        <div className="flex items-center gap-2.5">
+          <span className="text-xs font-medium text-muted-foreground tabular-nums">
+            {groups.length} 组 · {filtered.length} 个页面
+          </span>
+          {duplicateTabIds.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                setConfirmClose({
+                  ids: duplicateTabIds,
+                  target: "重复打开的相同网址",
+                  count: duplicateTabIds.length,
+                  isDuplicateClean: true,
+                })
+              }
+              className="td-btn text-primary"
+            >
+              <CopyCleanIcon size={14} />
+              关闭重复 ({duplicateTabIds.length})
+            </button>
+          )}
         </div>
-        <span className="text-xs font-medium text-muted-foreground tabular-nums">
-          {filtered.length} 个页面
-        </span>
       </div>
 
       {tabs.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border bg-card/60 px-6 py-16 text-center text-sm text-muted-foreground">
-          暂无其他打开的页面
-        </div>
+        <EmptyState
+          icon={<LayersIcon size={18} />}
+          title="暂无其他打开的页面"
+          description="打开任意网页后，这里会自动按站点域名聚合全部活跃标签页"
+        />
       ) : groups.length === 0 ? (
-        <div className="py-12 text-center text-sm text-muted-foreground">
-          没有匹配 <strong className="text-foreground">{query}</strong> 的页面
-        </div>
+        <EmptyState
+          icon={<SearchIcon size={18} />}
+          title={
+            <>
+              没有匹配 <strong className="font-semibold">{query.trim()}</strong>{" "}
+              的标签页
+            </>
+          }
+          description="支持标题、网址与站点名称缩写模糊匹配"
+        />
       ) : (
         <>
           <div
@@ -268,16 +264,16 @@ export function OpenTabsPanel({ tabs }: { tabs: OpenTabEntry[] }) {
                 {colGroups.map(([domainName, groupTabs]) => (
                   <section
                     key={domainName}
-                    className="group/card flex flex-col gap-2 rounded-2xl border border-border bg-card p-4 shadow-[0_1px_3px_rgba(0,0,0,0.04)] transition-shadow hover:shadow-[0_6px_18px_rgba(0,0,0,0.06)]"
+                    className="td-card-interactive group/card flex flex-col gap-2 p-4"
                   >
-                    <div className="flex items-center justify-between gap-2 px-2 pb-1">
+                    <div className="flex h-7 items-center justify-between gap-2 px-2">
                       <div className="flex min-w-0 items-center gap-2">
                         <SimpleFavicon
                           url={groupTabs[0]!.url}
                           title={domainName}
                           size={15}
                         />
-                        <h2 className="truncate text-sm font-semibold text-foreground">
+                        <h2 className="truncate text-[13.5px] font-semibold text-foreground">
                           {domainName}
                         </h2>
                         <span className="text-xs text-muted-foreground tabular-nums">
@@ -295,80 +291,22 @@ export function OpenTabsPanel({ tabs }: { tabs: OpenTabEntry[] }) {
                               count: groupTabs.length,
                             })
                           }
-                          className="rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground opacity-0 transition-opacity group-hover/card:opacity-100 hover:bg-accent hover:text-destructive"
+                          className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground opacity-0 transition-[background-color,color,opacity] group-hover/card:opacity-100 hover:bg-destructive/10 hover:text-destructive"
                         >
                           全关
                         </button>
                       )}
                     </div>
 
-                    <div className="no-scrollbar flex max-h-[192px] flex-col gap-0.5 overflow-y-auto">
-                      {groupTabs.map((tab) => {
-                        const starred = isStarred(tab.url)
-                        const timeLabel = formatAccessedTime(tab.lastAccessed)
-                        return (
-                          <div
-                            key={tab.id}
-                            className="group flex items-center gap-1.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-accent/80"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => handleActivate(tab)}
-                              className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none"
-                            >
-                              <span className="min-w-0 flex-1 truncate text-sm text-foreground">
-                                {tab.title}
-                              </span>
-                            </button>
-
-                            {timeLabel && (
-                              <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums group-hover:hidden">
-                                {timeLabel}
-                              </span>
-                            )}
-
-                            <div className="flex shrink-0 items-center gap-0.5">
-                              <button
-                                type="button"
-                                title={starred ? "取消 Star" : "加入 Star"}
-                                aria-label={starred ? "取消 Star" : "加入 Star"}
-                                onClick={() => {
-                                  if (starred) {
-                                    void removeStar(tab.url)
-                                  } else {
-                                    requestStar({
-                                      title: tab.title,
-                                      url: tab.url,
-                                    })
-                                  }
-                                }}
-                                className={cn(
-                                  "inline-flex size-6 items-center justify-center rounded-md text-muted-foreground transition-opacity hover:bg-card hover:text-foreground",
-                                  starred
-                                    ? "text-amber-500 opacity-100 hover:text-amber-600"
-                                    : "opacity-0 group-hover:opacity-100"
-                                )}
-                              >
-                                <HugeiconsIcon icon={StarIcon} size={13} />
-                              </button>
-                              <button
-                                type="button"
-                                title="关闭标签页"
-                                aria-label="关闭标签页"
-                                onClick={() =>
-                                  setConfirmClose({
-                                    ids: [tab.id],
-                                    target: tab.title,
-                                  })
-                                }
-                                className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-card hover:text-destructive"
-                              >
-                                <HugeiconsIcon icon={Cancel01Icon} size={13} />
-                              </button>
-                            </div>
-                          </div>
-                        )
-                      })}
+                    <div className="no-scrollbar flex max-h-[178px] flex-col gap-0.5 overflow-y-auto">
+                      {groupTabs.map((tab) => (
+                        <OpenTabRow
+                          key={tab.id}
+                          tab={tab}
+                          onActivate={handleActivate}
+                          onRequestClose={handleRequestCloseSingle}
+                        />
+                      ))}
                     </div>
                   </section>
                 ))}
@@ -383,58 +321,61 @@ export function OpenTabsPanel({ tabs }: { tabs: OpenTabEntry[] }) {
           />
         </>
       )}
-      {confirmClose && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
-          onClick={() => setConfirmClose(null)}
-        >
-          <div
-            className="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex flex-col gap-4">
-              <h3 className="text-base font-semibold text-foreground">
-                确认关闭标签页
-              </h3>
-              <p className="text-sm break-all text-muted-foreground">
-                {confirmClose.count ? (
-                  <>
-                    确定要关闭{" "}
-                    <strong className="text-foreground">
-                      {confirmClose.target}
-                    </strong>{" "}
-                    下的 {confirmClose.count} 个标签页吗？
-                  </>
-                ) : (
-                  <>
-                    确定要关闭{" "}
-                    <strong className="text-foreground">
-                      {confirmClose.target}
-                    </strong>{" "}
-                    吗？
-                  </>
-                )}
-              </p>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setConfirmClose(null)}
-                  className="rounded-lg border border-border px-3.5 py-1.5 text-sm font-medium text-foreground hover:bg-accent"
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  onClick={executeClose}
-                  className="rounded-lg bg-destructive px-3.5 py-1.5 text-sm font-medium text-white hover:opacity-90"
-                >
-                  关闭
-                </button>
-              </div>
+
+      <Modal
+        open={Boolean(confirmClose)}
+        onClose={() => setConfirmClose(null)}
+        onConfirm={executeClose}
+        title="确认关闭标签页"
+      >
+        {confirmClose && (
+          <div className="flex flex-col gap-4">
+            <p className="text-[13px] leading-relaxed break-all text-muted-foreground">
+              {confirmClose.isDuplicateClean ? (
+                <>
+                  检测到{" "}
+                  <strong className="font-semibold text-foreground">
+                    {confirmClose.count}
+                  </strong>{" "}
+                  个完全相同的重复标签页，将自动保留最新访问的一份并关闭其余副本
+                </>
+              ) : confirmClose.count ? (
+                <>
+                  确定要关闭{" "}
+                  <strong className="font-semibold text-foreground">
+                    {confirmClose.target}
+                  </strong>{" "}
+                  下的 {confirmClose.count} 个标签页吗？
+                </>
+              ) : (
+                <>
+                  确定要关闭{" "}
+                  <strong className="font-semibold text-foreground">
+                    {confirmClose.target}
+                  </strong>{" "}
+                  吗？
+                </>
+              )}
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmClose(null)}
+                className="td-btn"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={executeClose}
+                className="td-btn-danger"
+              >
+                确认关闭
+              </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   )
 }
