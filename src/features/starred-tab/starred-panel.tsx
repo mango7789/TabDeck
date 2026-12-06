@@ -400,26 +400,24 @@ export function StarredPanel() {
                             >
                               <HugeiconsIcon icon={PlusSignIcon} size={13} />
                             </button>
-                            {groupName !== "未分类" && (
-                              <button
-                                type="button"
-                                title="重命名文件夹"
-                                aria-label="重命名文件夹"
-                                onClick={() => {
-                                  setFolderNameInput(groupName)
-                                  setFolderModal({
-                                    mode: "rename",
-                                    oldName: groupName,
-                                  })
-                                }}
-                                className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-                              >
-                                <HugeiconsIcon
-                                  icon={PencilEdit01Icon}
-                                  size={13}
-                                />
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              title="重命名文件夹"
+                              aria-label="重命名文件夹"
+                              onClick={() => {
+                                setFolderNameInput(groupName)
+                                setFolderModal({
+                                  mode: "rename",
+                                  oldName: groupName,
+                                })
+                              }}
+                              className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                            >
+                              <HugeiconsIcon
+                                icon={PencilEdit01Icon}
+                                size={13}
+                              />
+                            </button>
                             {isCustom && (
                               <button
                                 type="button"

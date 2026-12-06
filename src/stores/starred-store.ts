@@ -318,11 +318,11 @@ export const useStarredStore = create<StarredState>((set, get) => ({
   renameFolder: async (oldName: string, newName: string) => {
     const clean = newName.trim()
     if (!clean || clean === oldName) return
-    const nextFolders = Array.from(
-      new Set(
-        get().customFolders.map((f) => (f === oldName ? clean : f))
-      )
+    const replaced = get().customFolders.map((f) =>
+      f === oldName ? clean : f
     )
+    if (!replaced.includes(clean)) replaced.push(clean)
+    const nextFolders = Array.from(new Set(replaced))
     const nextItems = get().items.map((item) =>
       getEffectiveStarFolder(item) === oldName
         ? { ...item, folder: clean }
