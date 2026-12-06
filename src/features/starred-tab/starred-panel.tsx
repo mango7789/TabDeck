@@ -56,10 +56,55 @@ export function StarredPanel() {
   const addFolder = useStarredStore((s) => s.addFolder)
   const renameFolder = useStarredStore((s) => s.renameFolder)
   const deleteFolder = useStarredStore((s) => s.deleteFolder)
+  const importData = useStarredStore((s) => s.importData)
   const lockedStarFolders = useLockStore((s) => s.lockedStarFolders)
   const revealedStarFolders = useLockStore((s) => s.revealedStarFolders)
   const toggleStarFolderLock = useLockStore((s) => s.toggleStarFolderLock)
   const toggleRevealStarFolder = useLockStore((s) => s.toggleRevealStarFolder)
+
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null)
+  const [backupNotice, setBackupNotice] = React.useState<string | null>(null)
+
+  const handleExport = () => {
+    const payload = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      items,
+      customFolders,
+      lockedStarFolders,
+    }
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: "application/json",
+    })
+    const urlObj = URL.createObjectURL(blob)
+    const a = document.createElement("a")
+    a.href = urlObj
+    a.download = `tabdeck-stars-${new Date().toISOString().slice(0, 10)}.json`
+    a.click()
+    URL.revokeObjectURL(urlObj)
+  }
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ""
+    if (!file) return
+    try {
+      const text = await file.text()
+      const parsed = JSON.parse(text) as {
+        items?: StarredItem[]
+        customFolders?: string[]
+      }
+      const added = await importData({
+        items: parsed.items,
+        customFolders: parsed.customFolders,
+      })
+      setBackupNotice(`已导入 ${added} 条新页面`)
+      setTimeout(() => setBackupNotice(null), 2500)
+    } catch {
+      setBackupNotice("导入失败：JSON 格式无效")
+      setTimeout(() => setBackupNotice(null), 2500)
+    }
+  }
 
   const colCount = useColCount(3)
   const [query, setQuery] = React.useState("")
@@ -208,6 +253,30 @@ export function StarredPanel() {
           />
         </div>
         <div className="flex items-center gap-2">
+          {backupNotice && (
+            <span className="text-xs text-primary">{backupNotice}</span>
+          )}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={(e) => void handleImportFile(e)}
+          />
+          <button
+            type="button"
+            onClick={handleExport}
+            className="inline-flex h-9 items-center rounded-xl border border-border bg-card px-3 text-xs font-medium text-muted-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors hover:bg-accent hover:text-foreground"
+          >
+            导出
+          </button>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex h-9 items-center rounded-xl border border-border bg-card px-3 text-xs font-medium text-muted-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors hover:bg-accent hover:text-foreground"
+          >
+            导入
+          </button>
           <button
             type="button"
             onClick={() => {

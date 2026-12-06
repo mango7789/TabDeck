@@ -154,6 +154,10 @@ interface StarredState {
   addFolder: (name: string) => Promise<void>
   renameFolder: (oldName: string, newName: string) => Promise<void>
   deleteFolder: (name: string) => Promise<void>
+  importData: (payload: {
+    items?: StarredItem[]
+    customFolders?: string[]
+  }) => Promise<number>
 }
 
 let listenerRegistered = false
@@ -335,5 +339,38 @@ export const useStarredStore = create<StarredState>((set, get) => ({
     )
     set({ customFolders: nextFolders, items: nextItems })
     await Promise.all([writeFolders(nextFolders), writeItems(nextItems)])
+  },
+
+  importData: async ({ items: incomingItems = [], customFolders: incomingFolders = [] }) => {
+    const existing = get().items
+    const existingUrls = new Set(existing.map((i) => normalizeStarUrl(i.url)))
+    const toAdd: StarredItem[] = []
+    for (const raw of incomingItems) {
+      if (!raw || typeof raw.url !== "string") continue
+      const normalized = normalizeStarUrl(raw.url)
+      if (!normalized || existingUrls.has(normalized)) continue
+      existingUrls.add(normalized)
+      toAdd.push({
+        id:
+          typeof raw.id === "string" && raw.id
+            ? raw.id
+            : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        title: (typeof raw.title === "string" && raw.title.trim()) || normalized,
+        url: normalized,
+        folder: typeof raw.folder === "string" && raw.folder.trim() ? raw.folder.trim() : undefined,
+        note: typeof raw.note === "string" && raw.note.trim() ? raw.note.trim() : undefined,
+        createdAt: typeof raw.createdAt === "number" ? raw.createdAt : Date.now(),
+      })
+    }
+    const nextItems = [...toAdd, ...existing]
+    const nextFolders = Array.from(
+      new Set([
+        ...get().customFolders,
+        ...incomingFolders.filter((f): f is string => typeof f === "string" && Boolean(f.trim())),
+      ])
+    )
+    set({ items: nextItems, customFolders: nextFolders, hydrated: true })
+    await Promise.all([writeItems(nextItems), writeFolders(nextFolders)])
+    return toAdd.length
   },
 }))

@@ -1,5 +1,6 @@
 {
   "manifest_version": 3,
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoRrKDiCLFTrdcHSKWSiSmgrrTlXPtb8nlLKX/jV0yzCCVb3ZgtW8V32oISJwGs45map7rvRPipTf0GFmHSlN6J3K/JLGazGlP3/KWSs1tX+lIq032zbc5tBXlly7wR1xD2wia/f9nPehc+uUf6M+Okq5KNZiLd6tzIZ5e2mFV2luu4FaQAhWcmHnhywPNlD4F0F77yfcpo+TgKcpHtDFRrTISAn79P7X5bzMe1kX1B1036TyY0rHBW5H8GCGG5hR1Azwdy1C3yMXxNpEAK/A8dL3Mc6/3zmplvT28UyL7UmCmSfNy4Avcl9bn6uO54iCySGbxsSMCsroD8p/p4wDGQIDAQAB",
   "name": "TabDeck",
   "description": "极简高性能 Chrome 新标签页：书签看板、同域名标签页分组、Star 收藏与隐私上锁、全量历史模糊搜索。",
   "version": "1.0.0",
