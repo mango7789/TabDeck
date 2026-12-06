@@ -19,7 +19,7 @@ interface HistoryEntry {
   lastVisitTime?: number
 }
 
-const PAGE_SIZE = 9
+const PAGE_SIZE = 10
 
 function formatHost(url: string): string {
   try {
