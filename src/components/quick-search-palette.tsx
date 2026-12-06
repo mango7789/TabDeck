@@ -9,6 +9,7 @@ import {
 import { SimpleFavicon } from "@/components/simple-favicon"
 import { OpenStatusBadge } from "@/components/ui/open-status-badge"
 import { cleanPageTitle } from "@/lib/clean-title"
+import { formatTabTimeFast } from "@/lib/date-format"
 import { fuzzyScorePrepared, prepareFuzzyQuery } from "@/lib/fuzzy-match"
 import { cn, extractHostFast } from "@/lib/utils"
 import { useChromeBookmarksStore } from "@/stores/chrome-bookmarks-store"
@@ -393,6 +394,9 @@ function QuickSearchInner({ onClose }: { onClose: () => void }) {
             <div className="flex flex-col gap-0.5">
               {results.map((item, idx) => {
                 const isSelected = idx === safeIdx
+                const timeLabel = item.timestamp
+                  ? formatTabTimeFast(item.timestamp)
+                  : ""
                 const KindIcon =
                   item.kind === "open"
                     ? LayersIcon
@@ -430,6 +434,11 @@ function QuickSearchInner({ onClose }: { onClose: () => void }) {
                         {item.subtitle}
                       </span>
                     </div>
+                    {timeLabel && (
+                      <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                        {timeLabel}
+                      </span>
+                    )}
                     <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-muted/80 px-1.5 py-0.5 text-[10.5px] font-medium text-muted-foreground">
                       <KindIcon size={11} />
                       {KIND_LABEL[item.kind]}
