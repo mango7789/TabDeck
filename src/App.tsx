@@ -10,6 +10,7 @@ import {
   TabDeckLogo,
   type IconProps,
 } from "@/components/icons"
+import { QuickSearchPalette } from "@/components/quick-search-palette"
 import { ShortcutSettingsModal } from "@/components/shortcut-settings-modal"
 import {
   SortableTabBar,
@@ -17,6 +18,7 @@ import {
 } from "@/components/sortable-tab-bar"
 import { StarFolderPickerDialog } from "@/components/star-folder-picker-dialog"
 import {
+  IS_MAC,
   formatShortcutDisplay,
   hydrateInPageShortcutsFromSync,
   matchesShortcutEvent,
@@ -104,6 +106,7 @@ export function App() {
   const shortcutConfigRef = React.useRef(shortcutConfig)
   shortcutConfigRef.current = shortcutConfig
   const [shortcutModalOpen, setShortcutModalOpen] = React.useState(false)
+  const [quickSearchOpen, setQuickSearchOpen] = React.useState(false)
   const [globalCommands, setGlobalCommands] = React.useState<
     GlobalCommandInfo[]
   >([
@@ -257,6 +260,18 @@ export function App() {
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing) return
+
+      const isQuickSearchHotkey =
+        (IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.code === "KeyK"
+      if (isQuickSearchHotkey) {
+        e.preventDefault()
+        setQuickSearchOpen((prev) => !prev)
+        return
+      }
+
       if (isEditableElement(e.target)) return
       if (document.querySelector('[role="dialog"]')) return
 
@@ -402,6 +417,11 @@ export function App() {
                   </>
                 )}
                 <kbd className="rounded border border-border bg-card px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                  {IS_MAC ? "⌘K" : "Ctrl+K"}
+                </kbd>
+                <span>快搜</span>
+                <span className="mx-0.5 opacity-40">·</span>
+                <kbd className="rounded border border-border bg-card px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                   {formatShortcutDisplay(shortcutConfig.searchKey)}
                 </kbd>
                 <span>搜索</span>
@@ -426,6 +446,10 @@ export function App() {
       </div>
 
       <StarFolderPickerDialog />
+      <QuickSearchPalette
+        open={quickSearchOpen}
+        onClose={() => setQuickSearchOpen(false)}
+      />
       <ShortcutSettingsModal
         open={shortcutModalOpen}
         onClose={() => setShortcutModalOpen(false)}

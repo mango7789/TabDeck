@@ -1,11 +1,14 @@
 import * as React from "react"
 import {
+  ArchiveIcon,
   CloseIcon,
   CopyCleanIcon,
   LayersIcon,
   SearchIcon,
   StarFilledIcon,
   StarIcon,
+  VolumeIcon,
+  VolumeMutedIcon,
 } from "@/components/icons"
 import { PaginationBar } from "@/components/pagination-bar"
 import { SimpleFavicon } from "@/components/simple-favicon"
@@ -25,15 +28,26 @@ import { normalizeStarUrl, useStarredStore } from "@/stores/starred-store"
 
 const CARDS_PER_PAGE = 9
 
+function defaultStashFolderName(label?: string): string {
+  const now = new Date()
+  const mm = String(now.getMonth() + 1).padStart(2, "0")
+  const dd = String(now.getDate()).padStart(2, "0")
+  const hh = String(now.getHours()).padStart(2, "0")
+  const mi = String(now.getMinutes()).padStart(2, "0")
+  return label ? `${label} ${mm}-${dd}` : `暂存 ${mm}-${dd} ${hh}:${mi}`
+}
+
 const OpenTabRow = React.memo(function OpenTabRow({
   tab,
   isDuplicate,
   onActivate,
+  onToggleMute,
   onRequestClose,
 }: {
   tab: OpenTabEntry
   isDuplicate: boolean
   onActivate: (tab: OpenTabEntry) => void
+  onToggleMute: (tab: OpenTabEntry) => void
   onRequestClose: (tab: OpenTabEntry) => void
 }) {
   const normUrl = React.useMemo(() => normalizeStarUrl(tab.url), [tab.url])
@@ -68,6 +82,26 @@ const OpenTabRow = React.memo(function OpenTabRow({
       </button>
 
       <div className="flex shrink-0 items-center gap-0.5">
+        {(tab.audible || tab.muted) && (
+          <button
+            type="button"
+            title={tab.muted ? "取消静音" : "静音"}
+            aria-label={tab.muted ? "取消静音" : "静音"}
+            onClick={() => onToggleMute(tab)}
+            className={cn(
+              "td-icon-btn",
+              tab.audible &&
+                !tab.muted &&
+                "text-primary hover:bg-primary/10 hover:text-primary"
+            )}
+          >
+            {tab.muted ? (
+              <VolumeMutedIcon size={13} />
+            ) : (
+              <VolumeIcon size={13} />
+            )}
+          </button>
+        )}
         <button
           type="button"
           title={starred ? "取消收藏" : "加入收藏"}
@@ -109,6 +143,8 @@ const OpenTabRow = React.memo(function OpenTabRow({
 
 export function OpenTabsPanel() {
   const tabs = useOpenTabsStore((s) => s.tabs)
+  const toggleTabMute = useOpenTabsStore((s) => s.toggleTabMute)
+  const addStarsBatch = useStarredStore((s) => s.addStarsBatch)
   const [query, setQuery] = React.useState("")
   const deferredQuery = React.useDeferredValue(query)
   const [page, setPage] = React.useState(1)
@@ -117,6 +153,11 @@ export function OpenTabsPanel() {
     target: string
     count?: number
     isDuplicateClean?: boolean
+  } | null>(null)
+  const [stashModal, setStashModal] = React.useState<{
+    tabs: OpenTabEntry[]
+    folderName: string
+    closeAfter: boolean
   } | null>(null)
   const colCount = useResponsiveCols(3)
 
@@ -191,12 +232,37 @@ export function OpenTabsPanel() {
     }
   }, [])
 
+  const handleToggleMute = React.useCallback(
+    (tab: OpenTabEntry) => {
+      void toggleTabMute(tab.id, !tab.muted)
+    },
+    [toggleTabMute]
+  )
+
   const handleRequestCloseSingle = React.useCallback((tab: OpenTabEntry) => {
     setConfirmClose({
       ids: [tab.id],
       target: tab.title,
     })
   }, [])
+
+  const executeStash = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!stashModal) return
+    const targetFolder = stashModal.folderName.trim() || defaultStashFolderName()
+    await addStarsBatch(
+      stashModal.tabs.map((t) => ({ title: t.title, url: t.url })),
+      targetFolder
+    )
+    if (
+      stashModal.closeAfter &&
+      typeof chrome !== "undefined" &&
+      chrome.tabs
+    ) {
+      void chrome.tabs.remove(stashModal.tabs.map((t) => t.id))
+    }
+    setStashModal(null)
+  }
 
   const executeClose = () => {
     if (!confirmClose || typeof chrome === "undefined" || !chrome.tabs) return
@@ -231,6 +297,24 @@ export function OpenTabsPanel() {
             >
               <CopyCleanIcon size={14} />
               关闭重复 ({duplicateTabIds.length})
+            </button>
+          )}
+          {filtered.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                setStashModal({
+                  tabs: filtered,
+                  folderName: defaultStashFolderName(
+                    query.trim() || undefined
+                  ),
+                  closeAfter: true,
+                })
+              }
+              className="td-btn"
+            >
+              <ArchiveIcon size={13.5} />
+              暂存
             </button>
           )}
           {filtered.length > 0 && (
@@ -324,6 +408,22 @@ export function OpenTabsPanel() {
                           {groupTabs.length > 1 && (
                             <button
                               type="button"
+                              title="暂存到收藏"
+                              onClick={() =>
+                                setStashModal({
+                                  tabs: groupTabs,
+                                  folderName: defaultStashFolderName(domainName),
+                                  closeAfter: true,
+                                })
+                              }
+                              className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                            >
+                              暂存
+                            </button>
+                          )}
+                          {groupTabs.length > 1 && (
+                            <button
+                              type="button"
                               title="关闭此组全部标签页"
                               onClick={() =>
                                 setConfirmClose({
@@ -347,6 +447,7 @@ export function OpenTabsPanel() {
                             tab={tab}
                             isDuplicate={duplicateTabIdSet.has(tab.id)}
                             onActivate={handleActivate}
+                            onToggleMute={handleToggleMute}
                             onRequestClose={handleRequestCloseSingle}
                           />
                         ))}
@@ -414,6 +515,59 @@ export function OpenTabsPanel() {
               </button>
             </div>
           </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={Boolean(stashModal)}
+        onClose={() => setStashModal(null)}
+        title="暂存到收藏"
+      >
+        {stashModal && (
+          <form onSubmit={executeStash} className="flex flex-col gap-3.5">
+            <div className="flex flex-col gap-1.5">
+              <label className="text-xs font-medium text-muted-foreground">
+                收藏分组（共 {stashModal.tabs.length} 个页面）
+              </label>
+              <input
+                value={stashModal.folderName}
+                onChange={(e) =>
+                  setStashModal({ ...stashModal, folderName: e.target.value })
+                }
+                placeholder="分组名称"
+                autoFocus
+                required
+                className="td-input"
+              />
+            </div>
+
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-background px-3 py-2.5 select-none">
+              <span className="text-[13px] font-medium text-foreground">
+                暂存后关闭标签页
+              </span>
+              <input
+                type="checkbox"
+                checked={stashModal.closeAfter}
+                onChange={(e) =>
+                  setStashModal({ ...stashModal, closeAfter: e.target.checked })
+                }
+                className="size-4 accent-primary"
+              />
+            </label>
+
+            <div className="flex justify-end gap-2 pt-0.5">
+              <button
+                type="button"
+                onClick={() => setStashModal(null)}
+                className="td-btn"
+              >
+                取消
+              </button>
+              <button type="submit" className="td-btn-primary">
+                暂存
+              </button>
+            </div>
+          </form>
         )}
       </Modal>
     </div>

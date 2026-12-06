@@ -2,6 +2,7 @@ import * as React from "react"
 import {
   DownloadIcon,
   EditIcon,
+  ExternalLinkIcon,
   FolderIcon,
   LockIcon,
   PlusIcon,
@@ -29,6 +30,10 @@ import { distributeMasonry, useResponsiveCols } from "@/lib/layout"
 import { openSmartLink } from "@/lib/open-or-focus-tab"
 import { cn, extractHostFast } from "@/lib/utils"
 import { useLockStore } from "@/stores/lock-store"
+import {
+  canonicalizeOpenUrl,
+  useOpenTabsStore,
+} from "@/stores/open-tabs-store"
 import {
   getEffectiveStarFolder,
   inferStarFolder,
@@ -656,6 +661,54 @@ export function StarredPanel() {
                                 : "opacity-0 group-hover/card:opacity-100"
                             )}
                           >
+                            {groupItems.length > 0 && (
+                              <button
+                                type="button"
+                                title="打开全部"
+                                aria-label="打开全部"
+                                onClick={() => {
+                                  if (
+                                    typeof chrome === "undefined" ||
+                                    !chrome.tabs?.create
+                                  ) {
+                                    return
+                                  }
+                                  const openSet =
+                                    useOpenTabsStore.getState().openUrlSet
+                                  const toOpen = groupItems.filter((it) => {
+                                    const key = canonicalizeOpenUrl(it.url)
+                                    return !key || !openSet.has(key)
+                                  })
+                                  if (toOpen.length === 0) {
+                                    const firstKey = canonicalizeOpenUrl(
+                                      groupItems[0]!.url
+                                    )
+                                    const match = useOpenTabsStore
+                                      .getState()
+                                      .tabs.find(
+                                        (t) =>
+                                          canonicalizeOpenUrl(t.url) ===
+                                          firstKey
+                                      )
+                                    if (match) {
+                                      void chrome.tabs.update(match.id, {
+                                        active: true,
+                                      })
+                                    }
+                                    return
+                                  }
+                                  for (let i = 0; i < toOpen.length; i++) {
+                                    void chrome.tabs.create({
+                                      url: toOpen[i]!.url,
+                                      active: false,
+                                    })
+                                  }
+                                }}
+                                className="td-icon-btn"
+                              >
+                                <ExternalLinkIcon size={13} />
+                              </button>
+                            )}
                             <button
                               type="button"
                               title="添加到此分组"

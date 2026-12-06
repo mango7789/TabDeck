@@ -337,6 +337,10 @@ interface StarredState {
     folder?: string
     note?: string
   }) => Promise<void>
+  addStarsBatch: (
+    entries: Array<{ title: string; url: string }>,
+    folder: string
+  ) => Promise<number>
   updateStar: (
     id: string,
     changes: { title?: string; url?: string; folder?: string; note?: string }
@@ -456,6 +460,64 @@ export const useStarredStore = create<StarredState>((set, get) => {
         writeItems(next),
         ...(needAddFolder ? [writeFolders(nextFolders)] : []),
       ])
+    },
+
+    addStarsBatch: async (entries, folder) => {
+      const cleanFolder = folder.trim() || "未分类"
+      const current = get().items
+      const existingByUrl = new Map<string, StarredItem>()
+      for (let i = 0; i < current.length; i++) {
+        const it = current[i]!
+        const norm = normalizeStarUrl(it.url)
+        if (norm) existingByUrl.set(norm, it)
+      }
+
+      const seenBatch = new Set<string>()
+      const created: StarredItem[] = []
+      const now = Date.now()
+      for (let i = 0; i < entries.length; i++) {
+        const raw = entries[i]!
+        const normalized = normalizeStarUrl(raw.url)
+        if (!normalized || seenBatch.has(normalized)) continue
+        seenBatch.add(normalized)
+        const existing = existingByUrl.get(normalized)
+        if (existing) {
+          existingByUrl.set(normalized, {
+            ...existing,
+            folder: cleanFolder === "未分类" ? undefined : cleanFolder,
+          })
+        } else {
+          created.push({
+            id:
+              typeof crypto !== "undefined" && crypto.randomUUID
+                ? crypto.randomUUID()
+                : `${now}-${i}-${Math.random().toString(36).slice(2, 7)}`,
+            title: raw.title.trim() || normalized,
+            url: normalized,
+            folder: cleanFolder === "未分类" ? undefined : cleanFolder,
+            createdAt: now - i,
+          })
+        }
+      }
+
+      const updatedExisting = current.map((it) => {
+        const norm = normalizeStarUrl(it.url)
+        return (norm && existingByUrl.get(norm)) || it
+      })
+      const next = [...created, ...updatedExisting]
+      const curFolders = get().customFolders
+      const needAddFolder =
+        cleanFolder !== "未分类" && !curFolders.includes(cleanFolder)
+      const nextFolders = needAddFolder
+        ? [...curFolders, cleanFolder]
+        : curFolders
+
+      applyItems(next, { customFolders: nextFolders })
+      await Promise.all([
+        writeItems(next),
+        ...(needAddFolder ? [writeFolders(nextFolders)] : []),
+      ])
+      return seenBatch.size
     },
 
     updateStar: async (id, changes) => {

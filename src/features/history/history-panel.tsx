@@ -145,6 +145,7 @@ export function HistoryPanel() {
   const loading = useHistoryStore((s) => s.loading)
   const ensureLoaded = useHistoryStore((s) => s.ensureLoaded)
   const deleteEntryUrl = useHistoryStore((s) => s.deleteEntryUrl)
+  const deleteEntryUrls = useHistoryStore((s) => s.deleteEntryUrls)
   const openUrlSet = useOpenTabsStore((s) => s.openUrlSet)
 
   const [query, setQuery] = React.useState("")
@@ -157,6 +158,7 @@ export function HistoryPanel() {
     url: string
     title: string
   } | null>(null)
+  const [confirmBatchDelete, setConfirmBatchDelete] = React.useState(false)
 
   React.useEffect(() => {
     ensureLoaded()
@@ -171,7 +173,9 @@ export function HistoryPanel() {
     [allEntries]
   )
 
-  const entries = React.useMemo(() => {
+  const hasActiveFilter = Boolean(deferredQuery.trim() || dateRange?.from)
+
+  const { entries, matchedRawUrls } = React.useMemo(() => {
     const hasDate = Boolean(dateRange?.from)
     const startTs = dateRange?.from ? getStartOfDay(dateRange.from) : 0
     const endTs = dateRange?.to
@@ -183,6 +187,7 @@ export function HistoryPanel() {
     const hasOpen = openUrlSet.size > 0
     const seenKeys = new Set<string>()
     const tokens = prepareFuzzyQuery(deferredQuery)
+    const rawUrls: string[] = []
 
     if (tokens.length === 0) {
       const online: HistoryRecord[] = []
@@ -193,6 +198,7 @@ export function HistoryPanel() {
           if (entry.lastVisitTime < startTs || entry.lastVisitTime > endTs) {
             continue
           }
+          rawUrls.push(entry.url)
         }
         if (seenKeys.has(key)) continue
         seenKeys.add(key)
@@ -202,11 +208,16 @@ export function HistoryPanel() {
           offline.push(entry)
         }
       }
-      if (online.length === 0) return offline
-      if (offline.length === 0) return online
-      return [...online, ...offline]
+      const list =
+        online.length === 0
+          ? offline
+          : offline.length === 0
+            ? online
+            : [...online, ...offline]
+      return { entries: list, matchedRawUrls: rawUrls }
     }
 
+    const matchedKeySet = new Set<string>()
     const scored: Array<{
       entry: HistoryRecord
       score: number
@@ -219,7 +230,10 @@ export function HistoryPanel() {
           continue
         }
       }
-      if (seenKeys.has(key)) continue
+      if (seenKeys.has(key)) {
+        if (matchedKeySet.has(key)) rawUrls.push(entry.url)
+        continue
+      }
       seenKeys.add(key)
       const score = fuzzyScorePrepared(tokens, [
         entry.title,
@@ -227,6 +241,8 @@ export function HistoryPanel() {
         entry.siteLabel,
       ])
       if (score > 0) {
+        matchedKeySet.add(key)
+        rawUrls.push(entry.url)
         scored.push({
           entry,
           score,
@@ -240,7 +256,10 @@ export function HistoryPanel() {
       if (b.score !== a.score) return b.score - a.score
       return b.entry.lastVisitTime - a.entry.lastVisitTime
     })
-    return scored.map((x) => x.entry)
+    return {
+      entries: scored.map((x) => x.entry),
+      matchedRawUrls: rawUrls,
+    }
   }, [indexedEntries, openUrlSet, deferredQuery, dateRange])
 
   React.useEffect(() => {
@@ -270,14 +289,26 @@ export function HistoryPanel() {
           />
           <DateRangePicker value={dateRange} onChange={setDateRange} />
         </div>
-        <span className="text-xs font-medium text-muted-foreground tabular-nums">
-          {entries.length > 0
-            ? `第 ${(safePage - 1) * PAGE_SIZE + 1}-${Math.min(
-                safePage * PAGE_SIZE,
-                entries.length
-              )} 条 · 共 ${entries.length.toLocaleString()} 条`
-            : "0 条记录"}
-        </span>
+        <div className="flex items-center gap-2.5">
+          <span className="text-xs font-medium text-muted-foreground tabular-nums">
+            {entries.length > 0
+              ? `第 ${(safePage - 1) * PAGE_SIZE + 1}-${Math.min(
+                  safePage * PAGE_SIZE,
+                  entries.length
+                )} 条 · 共 ${entries.length.toLocaleString()} 条`
+              : "0 条记录"}
+          </span>
+          {hasActiveFilter && entries.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setConfirmBatchDelete(true)}
+              className="td-btn hover:border-destructive/30 hover:bg-destructive/8 hover:text-destructive"
+            >
+              <TrashIcon size={13.5} />
+              删除筛选结果
+            </button>
+          )}
+        </div>
       </div>
 
       {loading ? null : entries.length === 0 ? (
@@ -374,6 +405,48 @@ export function HistoryPanel() {
             </div>
           </div>
         )}
+      </Modal>
+
+      <Modal
+        open={confirmBatchDelete}
+        onClose={() => setConfirmBatchDelete(false)}
+        onConfirm={() => {
+          void (async () => {
+            await deleteEntryUrls(matchedRawUrls)
+            setConfirmBatchDelete(false)
+          })()
+        }}
+        title="删除筛选结果"
+      >
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <p className="text-[13.5px] leading-snug font-medium text-foreground">
+              删除当前 {entries.length.toLocaleString()} 条历史记录
+            </p>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              删除后无法撤销
+            </p>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmBatchDelete(false)}
+              className="td-btn"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                await deleteEntryUrls(matchedRawUrls)
+                setConfirmBatchDelete(false)
+              }}
+              className="td-btn-danger"
+            >
+              删除
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   )

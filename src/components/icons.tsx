@@ -304,3 +304,29 @@ export const KeyboardIcon = createIcon(
     <path d="M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M7.5 14h9" />
   </>
 )
+
+export const VolumeIcon = createIcon(
+  "VolumeIcon",
+  <>
+    <path d="M11 5.5 6.8 9H4a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h2.8L11 18.5V5.5Z" />
+    <path d="M15.2 8.8a4.5 4.5 0 0 1 0 6.4" />
+    <path d="M18 6.4a8 8 0 0 1 0 11.2" />
+  </>
+)
+
+export const VolumeMutedIcon = createIcon(
+  "VolumeMutedIcon",
+  <>
+    <path d="M11 5.5 6.8 9H4a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h2.8L11 18.5V5.5Z" />
+    <path d="m15.5 9.5 5 5M20.5 9.5l-5 5" />
+  </>
+)
+
+export const ArchiveIcon = createIcon(
+  "ArchiveIcon",
+  <>
+    <rect x="3" y="4.5" width="18" height="4" rx="1.2" />
+    <path d="M5 8.5v9.2A1.8 1.8 0 0 0 6.8 19.5h10.4a1.8 1.8 0 0 0 1.8-1.8V8.5" />
+    <path d="M9.5 13h5" />
+  </>
+)

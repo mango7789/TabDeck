@@ -324,6 +324,11 @@ export function detectInPageShortcutConflict(
     return "与页内「1-5 切换视图」冲突"
   }
 
+  const quickSearchKey = IS_MAC ? "Meta+K" : "Ctrl+K"
+  if (canonical === quickSearchKey) {
+    return "与页内「跨面板快搜」冲突"
+  }
+
   const globalHit = opts.globalCommands.find((c) => c.canonical === canonical)
   if (globalHit) {
     return `与全局「${globalHit.label}」冲突`

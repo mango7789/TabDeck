@@ -153,6 +153,8 @@ export interface OpenTabEntry {
   url: string
   domainGroup: string
   active: boolean
+  audible: boolean
+  muted: boolean
   lastAccessed: number
 }
 
@@ -165,6 +167,7 @@ interface OpenTabsState {
   startSync: () => void
   dismissOtherNewTabs: () => void
   closeOtherNewTabs: () => Promise<void>
+  toggleTabMute: (tabId: number, muted: boolean) => Promise<void>
 }
 
 function isNewTabUrl(url?: string): boolean {
@@ -212,6 +215,8 @@ function sameTabList(
       x.url !== y.url ||
       x.title !== y.title ||
       x.active !== y.active ||
+      x.audible !== y.audible ||
+      x.muted !== y.muted ||
       x.windowId !== y.windowId ||
       Math.floor(x.lastAccessed / 60_000) !==
         Math.floor(y.lastAccessed / 60_000)
@@ -262,6 +267,8 @@ export const useOpenTabsStore = create<OpenTabsState>((set, get) => {
           url: t.url,
           domainGroup: getDomainGroup(t.url),
           active: Boolean(t.active),
+          audible: Boolean(t.audible),
+          muted: Boolean(t.mutedInfo?.muted),
           lastAccessed:
             (t as chrome.tabs.Tab & { lastAccessed?: number }).lastAccessed ?? 0,
         })
@@ -343,7 +350,9 @@ export const useOpenTabsStore = create<OpenTabsState>((set, get) => {
         if (
           changeInfo.status === "complete" ||
           changeInfo.title !== undefined ||
-          changeInfo.url !== undefined
+          changeInfo.url !== undefined ||
+          changeInfo.audible !== undefined ||
+          changeInfo.mutedInfo !== undefined
         ) {
           scheduleQuery()
         }
@@ -369,6 +378,18 @@ export const useOpenTabsStore = create<OpenTabsState>((set, get) => {
       set({ otherNewTabIds: [], dismissedOtherNewTabs: false })
       try {
         await chrome.tabs.remove(ids)
+      } catch {
+        void runQuery()
+      }
+    },
+
+    toggleTabMute: async (tabId: number, muted: boolean) => {
+      if (typeof chrome === "undefined" || !chrome.tabs) return
+      set((s) => ({
+        tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, muted } : t)),
+      }))
+      try {
+        await chrome.tabs.update(tabId, { muted })
       } catch {
         void runQuery()
       }

@@ -26,6 +26,7 @@ interface HistoryState {
   ensureLoaded: () => void
   ensureVisitsHydrated: () => void
   deleteEntryUrl: (url: string) => Promise<void>
+  deleteEntryUrls: (urls: string[]) => Promise<void>
 }
 
 function isTrackableHistoryUrl(url?: string): url is string {
@@ -300,9 +301,10 @@ export const useHistoryStore = create<HistoryState>((set, get) => {
           }
           if (removed.urls && removed.urls.length > 0) {
             const dropSet = new Set(removed.urls)
-            set((s) => ({
-              entries: s.entries.filter((e) => !dropSet.has(e.url)),
-            }))
+            set((s) => {
+              const next = s.entries.filter((e) => !dropSet.has(e.url))
+              return next.length === s.entries.length ? s : { entries: next }
+            })
           }
         })
         if (typeof document !== "undefined") {
@@ -377,6 +379,24 @@ export const useHistoryStore = create<HistoryState>((set, get) => {
       }))
       if (typeof chrome !== "undefined" && chrome.history) {
         await chrome.history.deleteUrl({ url })
+      }
+    },
+
+    deleteEntryUrls: async (urls: string[]) => {
+      if (urls.length === 0) return
+      const uniqueUrls = Array.from(new Set(urls))
+      const dropSet = new Set(uniqueUrls)
+      set((s) => {
+        const next = s.entries.filter((item) => !dropSet.has(item.url))
+        return next.length === s.entries.length ? s : { entries: next }
+      })
+      if (typeof chrome === "undefined" || !chrome.history) return
+      const CHUNK = 50
+      for (let i = 0; i < uniqueUrls.length; i += CHUNK) {
+        const slice = uniqueUrls.slice(i, i + CHUNK)
+        await Promise.all(
+          slice.map((url) => chrome.history.deleteUrl({ url }).catch(() => {}))
+        )
       }
     },
   }
