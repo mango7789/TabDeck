@@ -115,7 +115,7 @@ export function HistoryPanel() {
               const full = await chrome.history.search({
                 text: "",
                 startTime: 0,
-                maxResults: 5000,
+                maxResults: 100000,
               })
               if (!alive) return
               setAllEntries(normalize(full))
