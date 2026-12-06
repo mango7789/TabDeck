@@ -7,6 +7,10 @@ import {
 } from "@hugeicons/core-free-icons"
 import { SimpleFavicon } from "@/components/simple-favicon"
 import { PaginationBar } from "@/components/pagination-bar"
+import {
+  DateRangePicker,
+  type DateRange,
+} from "@/components/date-range-picker"
 import { useStarredStore } from "@/stores/starred-store"
 import { fuzzyScore } from "@/lib/fuzzy-match"
 import { cleanPageTitle } from "@/lib/clean-title"
@@ -21,18 +25,12 @@ interface HistoryEntry {
 
 const PAGE_SIZE = 10
 
-function parseDateStart(dateStr: string): number {
-  if (!dateStr) return 0
-  const [y, m, d] = dateStr.split("-").map(Number)
-  if (!y || !m || !d) return 0
-  return new Date(y, m - 1, d, 0, 0, 0, 0).getTime()
+function getStartOfDay(d: Date): number {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0).getTime()
 }
 
-function parseDateEnd(dateStr: string): number {
-  if (!dateStr) return Infinity
-  const [y, m, d] = dateStr.split("-").map(Number)
-  if (!y || !m || !d) return Infinity
-  return new Date(y, m - 1, d, 23, 59, 59, 999).getTime()
+function getEndOfDay(d: Date): number {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999).getTime()
 }
 
 function formatHost(url: string): string {
@@ -73,8 +71,9 @@ function formatVisitTime(ts?: number): string {
 
 export function HistoryPanel() {
   const [query, setQuery] = React.useState("")
-  const [startDate, setStartDate] = React.useState("")
-  const [endDate, setEndDate] = React.useState("")
+  const [dateRange, setDateRange] = React.useState<DateRange | undefined>(
+    undefined
+  )
   const [allEntries, setAllEntries] = React.useState<HistoryEntry[]>([])
   const [loading, setLoading] = React.useState(true)
   const [page, setPage] = React.useState(1)
@@ -152,10 +151,13 @@ export function HistoryPanel() {
   }, [])
 
   const entries = React.useMemo(() => {
-    const startTs = parseDateStart(startDate)
-    const endTs = parseDateEnd(endDate)
-    const hasTimeFilter = Boolean(startDate || endDate)
-    const timeFiltered = hasTimeFilter
+    const startTs = dateRange?.from ? getStartOfDay(dateRange.from) : 0
+    const endTs = dateRange?.to
+      ? getEndOfDay(dateRange.to)
+      : dateRange?.from
+        ? getEndOfDay(dateRange.from)
+        : Infinity
+    const timeFiltered = dateRange?.from
       ? allEntries.filter((e) => {
           const ts = e.lastVisitTime ?? 0
           return ts >= startTs && ts <= endTs
@@ -174,11 +176,11 @@ export function HistoryPanel() {
         return (b.entry.lastVisitTime ?? 0) - (a.entry.lastVisitTime ?? 0)
       })
       .map((x) => x.entry)
-  }, [allEntries, query, startDate, endDate])
+  }, [allEntries, query, dateRange])
 
   React.useEffect(() => {
     setPage(1)
-  }, [query, startDate, endDate])
+  }, [query, dateRange])
 
   const totalPages = Math.max(1, Math.ceil(entries.length / PAGE_SIZE))
   const safePage = Math.min(page, totalPages)
@@ -212,37 +214,7 @@ export function HistoryPanel() {
               className="h-9 w-full rounded-xl border border-border bg-card pr-3 pl-9 text-sm text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none focus:border-ring"
             />
           </div>
-          <div className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-2.5 text-xs text-muted-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-            <input
-              type="date"
-              aria-label="开始日期"
-              value={startDate}
-              max={endDate || undefined}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="bg-transparent text-xs text-foreground outline-none"
-            />
-            <span className="text-muted-foreground/60">至</span>
-            <input
-              type="date"
-              aria-label="结束日期"
-              value={endDate}
-              min={startDate || undefined}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="bg-transparent text-xs text-foreground outline-none"
-            />
-            {(startDate || endDate) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setStartDate("")
-                  setEndDate("")
-                }}
-                className="ml-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
-              >
-                重置
-              </button>
-            )}
-          </div>
+          <DateRangePicker value={dateRange} onChange={setDateRange} />
         </div>
         <span className="text-xs font-medium text-muted-foreground tabular-nums">
           {entries.length > 0

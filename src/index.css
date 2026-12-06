@@ -79,3 +79,25 @@
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+.tabdeck-daypicker .rdp-root {
+  --rdp-accent-color: var(--primary);
+  --rdp-accent-background-color: color-mix(in srgb, var(--primary) 14%, transparent);
+  --rdp-day-height: 34px;
+  --rdp-day-width: 34px;
+  --rdp-day_button-height: 32px;
+  --rdp-day_button-width: 32px;
+  --rdp-day_button-border-radius: 10px;
+  --rdp-range_start-date-background-color: var(--primary);
+  --rdp-range_end-date-background-color: var(--primary);
+  --rdp-range_middle-background-color: color-mix(in srgb, var(--primary) 13%, transparent);
+  --rdp-range_middle-color: var(--foreground);
+  --rdp-today-color: var(--primary);
+  --rdp-outside-opacity: 0.35;
+  font-size: 13px;
+}
+
+.tabdeck-daypicker .rdp-month_caption {
+  font-size: 13px;
+  font-weight: 600;
+}
