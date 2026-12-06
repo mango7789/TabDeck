@@ -9,7 +9,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "快速收藏当前页面"
+    "default_title": "快捷保存"
   },
   "background": {
     "service_worker": "sw.js"
@@ -20,14 +20,14 @@
         "default": "Alt+B",
         "mac": "Alt+B"
       },
-      "description": "直达新标签页（已有则切换）"
+      "description": "直达 TabDeck"
     },
-    "toggle-star": {
+    "_execute_action": {
       "suggested_key": {
         "default": "Alt+S",
         "mac": "Alt+S"
       },
-      "description": "一键收藏 / 取消收藏当前网页"
+      "description": "快捷保存"
     }
   },
   "permissions": [

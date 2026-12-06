@@ -4,16 +4,28 @@ import {
   ChartIcon,
   ClockIcon,
   CloseIcon,
+  KeyboardIcon,
   LayersIcon,
   StarIcon,
   TabDeckLogo,
   type IconProps,
 } from "@/components/icons"
+import { ShortcutSettingsModal } from "@/components/shortcut-settings-modal"
 import {
   SortableTabBar,
   type SortableTabItem,
 } from "@/components/sortable-tab-bar"
 import { StarFolderPickerDialog } from "@/components/star-folder-picker-dialog"
+import {
+  formatShortcutDisplay,
+  hydrateInPageShortcutsFromSync,
+  matchesShortcutEvent,
+  normalizeChromeShortcut,
+  readInPageShortcuts,
+  writeInPageShortcuts,
+  type GlobalCommandInfo,
+  type InPageShortcutConfig,
+} from "@/lib/shortcuts"
 import { HistoryPanel } from "@/features/history/history-panel"
 import { OpenTabsPanel } from "@/features/open-tabs/open-tabs-panel"
 import { SimpleBookmarksGrid } from "@/features/simple-bookmarks/simple-bookmarks-grid"
@@ -87,6 +99,62 @@ export function App() {
 
   const [activeTab, setActiveTab] =
     React.useState<ActiveTab>(readInitialActiveTab)
+  const [shortcutConfig, setShortcutConfig] =
+    React.useState<InPageShortcutConfig>(readInPageShortcuts)
+  const shortcutConfigRef = React.useRef(shortcutConfig)
+  shortcutConfigRef.current = shortcutConfig
+  const [shortcutModalOpen, setShortcutModalOpen] = React.useState(false)
+  const [globalCommands, setGlobalCommands] = React.useState<
+    GlobalCommandInfo[]
+  >([
+    {
+      name: "open-home",
+      label: "直达 TabDeck",
+      shortcut: "",
+      canonical: "",
+    },
+    {
+      name: "_execute_action",
+      label: "快捷保存",
+      shortcut: "",
+      canonical: "",
+    },
+  ])
+
+  const refreshGlobalCommands = React.useCallback(() => {
+    if (typeof chrome === "undefined" || !chrome.commands?.getAll) return
+    void chrome.commands
+      .getAll()
+      .then((cmds) => {
+        const findShortcut = (name: string) =>
+          cmds.find((c) => c.name === name)?.shortcut ?? ""
+        const homeRaw = findShortcut("open-home")
+        const saveRaw = findShortcut("_execute_action")
+        setGlobalCommands([
+          {
+            name: "open-home",
+            label: "直达 TabDeck",
+            shortcut: homeRaw,
+            canonical: normalizeChromeShortcut(homeRaw),
+          },
+          {
+            name: "_execute_action",
+            label: "快捷保存",
+            shortcut: saveRaw,
+            canonical: normalizeChromeShortcut(saveRaw),
+          },
+        ])
+      })
+      .catch(() => {})
+  }, [])
+
+  const handleChangeShortcutConfig = React.useCallback(
+    (next: InPageShortcutConfig) => {
+      setShortcutConfig(next)
+      writeInPageShortcuts(next)
+    },
+    []
+  )
 
   const hydrateBookmarks = useChromeBookmarksStore((s) => s.hydrate)
   const hydrateStarred = useStarredStore((s) => s.hydrate)
@@ -148,6 +216,19 @@ export function App() {
       })
     }
 
+    refreshGlobalCommands()
+    void hydrateInPageShortcutsFromSync().then((synced) => {
+      if (synced) setShortcutConfig(synced)
+    })
+
+    const onVisibilityOrFocus = () => {
+      if (typeof document === "undefined" || !document.hidden) {
+        refreshGlobalCommands()
+      }
+    }
+    window.addEventListener("focus", onVisibilityOrFocus)
+    document.addEventListener("visibilitychange", onVisibilityOrFocus)
+
     // 若当前非历史/统计视图，延迟至浏览器真正空闲且前台可见时再预热基础历史列表，确保新开标签页首屏与书签点击 0 额外 IPC 开销
     const timer = setTimeout(() => {
       if (typeof document !== "undefined" && document.hidden) return
@@ -159,24 +240,28 @@ export function App() {
         ensureHistoryLoaded()
       }
     }, 1200)
-    return () => clearTimeout(timer)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener("focus", onVisibilityOrFocus)
+      document.removeEventListener("visibilitychange", onVisibilityOrFocus)
+    }
   }, [
     hydrateBookmarks,
     hydrateStarred,
     hydrateLock,
     startTabsSync,
     ensureHistoryLoaded,
+    refreshGlobalCommands,
   ])
 
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.isComposing || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) {
-        return
-      }
+      if (e.isComposing) return
       if (isEditableElement(e.target)) return
       if (document.querySelector('[role="dialog"]')) return
 
-      if (e.key === "/") {
+      const cfg = shortcutConfigRef.current
+      if (matchesShortcutEvent(e, cfg.searchKey)) {
         const searchEl = document.querySelector<HTMLInputElement>(
           'input[data-tabdeck-search="true"]'
         )
@@ -185,6 +270,16 @@ export function App() {
           searchEl.focus()
           searchEl.select()
         }
+        return
+      }
+
+      if (
+        !cfg.enableTabNumbers ||
+        e.shiftKey ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey
+      ) {
         return
       }
 
@@ -242,7 +337,7 @@ export function App() {
     <div className="relative min-h-svh text-foreground">
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-64 bg-[radial-gradient(ellipse_70%_90%_at_50%_-20%,rgba(0,113,227,0.065),transparent_70%)] dark:bg-[radial-gradient(ellipse_70%_90%_at_50%_-20%,rgba(10,132,255,0.09),transparent_70%)]"
+        className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(ellipse_75%_95%_at_50%_-25%,rgba(59,91,219,0.12),transparent_72%)] dark:bg-[radial-gradient(ellipse_75%_95%_at_50%_-25%,rgba(99,132,255,0.16),transparent_72%)]"
       />
 
       <div className="relative mx-auto flex w-full max-w-[1080px] flex-col gap-5 px-8 pt-12 pb-10 max-sm:px-4 max-sm:pt-8">
@@ -281,17 +376,36 @@ export function App() {
                 </button>
               </div>
             ) : (
-              <div className="hidden items-center gap-1.5 text-[11px] text-muted-foreground/80 select-none md:inline-flex">
+              <button
+                type="button"
+                title="快捷键设置"
+                onClick={() => setShortcutModalOpen(true)}
+                className="hidden items-center gap-1.5 rounded-xl border border-transparent px-2.5 py-1.5 text-[11px] text-muted-foreground/85 transition-colors select-none hover:border-border hover:bg-card hover:text-foreground md:inline-flex"
+              >
+                <KeyboardIcon size={13} className="shrink-0 opacity-75" />
+                {globalCommands[0]?.canonical && (
+                  <>
+                    <kbd className="rounded border border-border bg-card px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                      {formatShortcutDisplay(globalCommands[0].canonical)}
+                    </kbd>
+                    <span>直达</span>
+                    <span className="mx-0.5 opacity-40">·</span>
+                  </>
+                )}
+                {shortcutConfig.enableTabNumbers && (
+                  <>
+                    <kbd className="rounded border border-border bg-card px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                      1-5
+                    </kbd>
+                    <span>视图</span>
+                    <span className="mx-0.5 opacity-40">·</span>
+                  </>
+                )}
                 <kbd className="rounded border border-border bg-card px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                  1-5
-                </kbd>
-                <span>切换视图</span>
-                <span className="mx-1 opacity-40">·</span>
-                <kbd className="rounded border border-border bg-card px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                  /
+                  {formatShortcutDisplay(shortcutConfig.searchKey)}
                 </kbd>
                 <span>搜索</span>
-              </div>
+              </button>
             )}
           </div>
         </header>
@@ -312,6 +426,14 @@ export function App() {
       </div>
 
       <StarFolderPickerDialog />
+      <ShortcutSettingsModal
+        open={shortcutModalOpen}
+        onClose={() => setShortcutModalOpen(false)}
+        config={shortcutConfig}
+        onChangeConfig={handleChangeShortcutConfig}
+        globalCommands={globalCommands}
+        onRefreshGlobalCommands={refreshGlobalCommands}
+      />
     </div>
   )
 }

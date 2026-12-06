@@ -17,6 +17,7 @@ import { fuzzyScorePrepared, prepareFuzzyQuery } from "@/lib/fuzzy-match"
 import { distributeMasonry, useResponsiveCols } from "@/lib/layout"
 import { cn } from "@/lib/utils"
 import {
+  canonicalizeOpenUrl,
   useOpenTabsStore,
   type OpenTabEntry,
 } from "@/stores/open-tabs-store"
@@ -26,10 +27,12 @@ const CARDS_PER_PAGE = 9
 
 const OpenTabRow = React.memo(function OpenTabRow({
   tab,
+  isDuplicate,
   onActivate,
   onRequestClose,
 }: {
   tab: OpenTabEntry
+  isDuplicate: boolean
   onActivate: (tab: OpenTabEntry) => void
   onRequestClose: (tab: OpenTabEntry) => void
 }) {
@@ -57,14 +60,14 @@ const OpenTabRow = React.memo(function OpenTabRow({
         <span className="min-w-0 flex-1 truncate text-[13.5px] text-foreground">
           {tab.title}
         </span>
+        {isDuplicate && (
+          <span className="shrink-0 rounded bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+            重复
+          </span>
+        )}
       </button>
 
-      <div
-        className={cn(
-          "shrink-0 items-center gap-0.5",
-          starred ? "flex" : "hidden group-hover:flex"
-        )}
-      >
+      <div className="flex shrink-0 items-center gap-0.5">
         <button
           type="button"
           title={starred ? "取消收藏" : "加入收藏"}
@@ -89,10 +92,7 @@ const OpenTabRow = React.memo(function OpenTabRow({
           title="关闭此标签页"
           aria-label="关闭此标签页"
           onClick={() => onRequestClose(tab)}
-          className={cn(
-            "td-icon-btn td-icon-btn-danger",
-            starred && "hidden group-hover:inline-flex"
-          )}
+          className="td-icon-btn td-icon-btn-danger"
         >
           <CloseIcon size={13} />
         </button>
@@ -120,21 +120,23 @@ export function OpenTabsPanel() {
   } | null>(null)
   const colCount = useResponsiveCols(3)
 
-  // 检测完全相同 URL 的重复打开标签页（保留最新访问的一份）
-  const duplicateTabIds = React.useMemo(() => {
+  // 检测相同页面的重复打开标签页（按 canonicalizeOpenUrl 归一化，保留最新访问的一份）
+  const { duplicateTabIds, duplicateTabIdSet } = React.useMemo(() => {
     const seen = new Set<string>()
     const dupIds: number[] = []
+    const dupSet = new Set<number>()
     for (let i = 0; i < tabs.length; i++) {
       const t = tabs[i]!
-      const key = normalizeStarUrl(t.url)
+      const key = canonicalizeOpenUrl(t.url)
       if (!key) continue
       if (seen.has(key)) {
         dupIds.push(t.id)
+        dupSet.add(t.id)
       } else {
         seen.add(key)
       }
     }
-    return dupIds
+    return { duplicateTabIds: dupIds, duplicateTabIdSet: dupSet }
   }, [tabs])
 
   const filtered = React.useMemo(() => {
@@ -220,7 +222,7 @@ export function OpenTabsPanel() {
               onClick={() =>
                 setConfirmClose({
                   ids: duplicateTabIds,
-                  target: "重复打开的相同网址",
+                  target: "重复标签页",
                   count: duplicateTabIds.length,
                   isDuplicateClean: true,
                 })
@@ -229,6 +231,23 @@ export function OpenTabsPanel() {
             >
               <CopyCleanIcon size={14} />
               关闭重复 ({duplicateTabIds.length})
+            </button>
+          )}
+          {filtered.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                setConfirmClose({
+                  ids: filtered.map((t) => t.id),
+                  target: query.trim()
+                    ? `匹配「${query.trim()}」`
+                    : "全部标签页",
+                  count: filtered.length,
+                })
+              }
+              className="td-btn hover:border-destructive/30 hover:bg-destructive/8 hover:text-destructive"
+            >
+              关闭全部
             </button>
           )}
         </div>
@@ -261,55 +280,80 @@ export function OpenTabsPanel() {
           >
             {columns.map((colGroups, colIdx) => (
               <div key={colIdx} className="flex min-w-0 flex-col gap-4">
-                {colGroups.map(([domainName, groupTabs]) => (
-                  <section
-                    key={domainName}
-                    className="td-card-interactive group/card flex flex-col gap-2 p-4"
-                  >
-                    <div className="flex h-7 items-center justify-between gap-2 px-2">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <SimpleFavicon
-                          url={groupTabs[0]!.url}
-                          title={domainName}
-                          size={15}
-                        />
-                        <h2 className="truncate text-[13.5px] font-semibold text-foreground">
-                          {domainName}
-                        </h2>
-                        <span className="text-xs text-muted-foreground tabular-nums">
-                          {groupTabs.length}
-                        </span>
+                {colGroups.map(([domainName, groupTabs]) => {
+                  const groupDupIds = groupTabs
+                    .filter((t) => duplicateTabIdSet.has(t.id))
+                    .map((t) => t.id)
+                  return (
+                    <section
+                      key={domainName}
+                      className="td-card-interactive group/card flex flex-col gap-2 p-4"
+                    >
+                      <div className="flex h-7 items-center justify-between gap-2 px-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <SimpleFavicon
+                            url={groupTabs[0]!.url}
+                            title={domainName}
+                            size={15}
+                          />
+                          <h2 className="truncate text-[13.5px] font-semibold text-foreground">
+                            {domainName}
+                          </h2>
+                          <span className="text-xs text-muted-foreground tabular-nums">
+                            {groupTabs.length}
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          {groupDupIds.length > 0 && (
+                            <button
+                              type="button"
+                              title="关闭此组重复标签页"
+                              onClick={() =>
+                                setConfirmClose({
+                                  ids: groupDupIds,
+                                  target: domainName,
+                                  count: groupDupIds.length,
+                                  isDuplicateClean: true,
+                                })
+                              }
+                              className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10"
+                            >
+                              去重 ({groupDupIds.length})
+                            </button>
+                          )}
+                          {groupTabs.length > 1 && (
+                            <button
+                              type="button"
+                              title="关闭此组全部标签页"
+                              onClick={() =>
+                                setConfirmClose({
+                                  ids: groupTabs.map((t) => t.id),
+                                  target: domainName,
+                                  count: groupTabs.length,
+                                })
+                              }
+                              className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                            >
+                              关闭全部
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      {groupTabs.length > 1 && (
-                        <button
-                          type="button"
-                          title="关闭此组全部标签页"
-                          onClick={() =>
-                            setConfirmClose({
-                              ids: groupTabs.map((t) => t.id),
-                              target: domainName,
-                              count: groupTabs.length,
-                            })
-                          }
-                          className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground opacity-0 transition-[background-color,color,opacity] group-hover/card:opacity-100 hover:bg-destructive/10 hover:text-destructive"
-                        >
-                          全关
-                        </button>
-                      )}
-                    </div>
 
-                    <div className="no-scrollbar flex max-h-[178px] flex-col gap-0.5 overflow-y-auto">
-                      {groupTabs.map((tab) => (
-                        <OpenTabRow
-                          key={tab.id}
-                          tab={tab}
-                          onActivate={handleActivate}
-                          onRequestClose={handleRequestCloseSingle}
-                        />
-                      ))}
-                    </div>
-                  </section>
-                ))}
+                      <div className="no-scrollbar flex max-h-[178px] flex-col gap-0.5 overflow-y-auto">
+                        {groupTabs.map((tab) => (
+                          <OpenTabRow
+                            key={tab.id}
+                            tab={tab}
+                            isDuplicate={duplicateTabIdSet.has(tab.id)}
+                            onActivate={handleActivate}
+                            onRequestClose={handleRequestCloseSingle}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  )
+                })}
               </div>
             ))}
           </div>
@@ -326,37 +370,33 @@ export function OpenTabsPanel() {
         open={Boolean(confirmClose)}
         onClose={() => setConfirmClose(null)}
         onConfirm={executeClose}
-        title="确认关闭标签页"
+        title={confirmClose?.isDuplicateClean ? "关闭重复标签页" : "关闭标签页"}
       >
         {confirmClose && (
           <div className="flex flex-col gap-4">
-            <p className="text-[13px] leading-relaxed break-all text-muted-foreground">
-              {confirmClose.isDuplicateClean ? (
-                <>
-                  检测到{" "}
-                  <strong className="font-semibold text-foreground">
-                    {confirmClose.count}
-                  </strong>{" "}
-                  个完全相同的重复标签页，将自动保留最新访问的一份并关闭其余副本
-                </>
-              ) : confirmClose.count ? (
-                <>
-                  确定要关闭{" "}
-                  <strong className="font-semibold text-foreground">
-                    {confirmClose.target}
-                  </strong>{" "}
-                  下的 {confirmClose.count} 个标签页吗？
-                </>
-              ) : (
-                <>
-                  确定要关闭{" "}
-                  <strong className="font-semibold text-foreground">
-                    {confirmClose.target}
-                  </strong>{" "}
-                  吗？
-                </>
-              )}
-            </p>
+            {confirmClose.isDuplicateClean ? (
+              <div className="flex flex-col gap-1.5">
+                <p className="text-[13.5px] leading-snug font-medium text-foreground">
+                  关闭 {confirmClose.count} 个重复标签页
+                </p>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  保留最新一份，关闭较旧的
+                </p>
+              </div>
+            ) : confirmClose.count ? (
+              <div className="flex flex-col gap-1.5">
+                <p className="text-[13.5px] leading-snug font-medium break-all text-foreground">
+                  {confirmClose.target}
+                </p>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  共 {confirmClose.count} 个标签页
+                </p>
+              </div>
+            ) : (
+              <p className="text-[13.5px] leading-snug font-medium break-all text-foreground">
+                {confirmClose.target}
+              </p>
+            )}
             <div className="flex justify-end gap-2">
               <button
                 type="button"
@@ -370,7 +410,7 @@ export function OpenTabsPanel() {
                 onClick={executeClose}
                 className="td-btn-danger"
               >
-                确认关闭
+                关闭
               </button>
             </div>
           </div>

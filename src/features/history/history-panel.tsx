@@ -27,6 +27,10 @@ import {
   useHistoryStore,
   type HistoryRecord,
 } from "@/stores/history-store"
+import {
+  canonicalizeOpenUrl,
+  useOpenTabsStore,
+} from "@/stores/open-tabs-store"
 import { normalizeStarUrl, useStarredStore } from "@/stores/starred-store"
 
 const PAGE_SIZE = 11
@@ -141,6 +145,7 @@ export function HistoryPanel() {
   const loading = useHistoryStore((s) => s.loading)
   const ensureLoaded = useHistoryStore((s) => s.ensureLoaded)
   const deleteEntryUrl = useHistoryStore((s) => s.deleteEntryUrl)
+  const openUrlSet = useOpenTabsStore((s) => s.openUrlSet)
 
   const [query, setQuery] = React.useState("")
   const deferredQuery = React.useDeferredValue(query)
@@ -157,6 +162,15 @@ export function HistoryPanel() {
     ensureLoaded()
   }, [ensureLoaded])
 
+  const indexedEntries = React.useMemo(
+    () =>
+      allEntries.map((entry) => ({
+        entry,
+        key: canonicalizeOpenUrl(entry.url) || entry.url,
+      })),
+    [allEntries]
+  )
+
   const entries = React.useMemo(() => {
     const hasDate = Boolean(dateRange?.from)
     const startTs = dateRange?.from ? getStartOfDay(dateRange.from) : 0
@@ -166,36 +180,68 @@ export function HistoryPanel() {
         ? getEndOfDay(dateRange.from)
         : Infinity
 
+    const hasOpen = openUrlSet.size > 0
+    const seenKeys = new Set<string>()
     const tokens = prepareFuzzyQuery(deferredQuery)
+
     if (tokens.length === 0) {
-      if (!hasDate) return allEntries
-      return allEntries.filter(
-        (e) => e.lastVisitTime >= startTs && e.lastVisitTime <= endTs
-      )
+      const online: HistoryRecord[] = []
+      const offline: HistoryRecord[] = []
+      for (let i = 0; i < indexedEntries.length; i++) {
+        const { entry, key } = indexedEntries[i]!
+        if (hasDate) {
+          if (entry.lastVisitTime < startTs || entry.lastVisitTime > endTs) {
+            continue
+          }
+        }
+        if (seenKeys.has(key)) continue
+        seenKeys.add(key)
+        if (hasOpen && openUrlSet.has(key)) {
+          online.push(entry)
+        } else {
+          offline.push(entry)
+        }
+      }
+      if (online.length === 0) return offline
+      if (offline.length === 0) return online
+      return [...online, ...offline]
     }
 
-    const scored: Array<{ entry: HistoryRecord; score: number }> = []
-    for (let i = 0; i < allEntries.length; i++) {
-      const entry = allEntries[i]!
+    const scored: Array<{
+      entry: HistoryRecord
+      score: number
+      isOpen: boolean
+    }> = []
+    for (let i = 0; i < indexedEntries.length; i++) {
+      const { entry, key } = indexedEntries[i]!
       if (hasDate) {
         if (entry.lastVisitTime < startTs || entry.lastVisitTime > endTs) {
           continue
         }
       }
+      if (seenKeys.has(key)) continue
+      seenKeys.add(key)
       const score = fuzzyScorePrepared(tokens, [
         entry.title,
         entry.url,
         entry.siteLabel,
       ])
-      if (score > 0) scored.push({ entry, score })
+      if (score > 0) {
+        scored.push({
+          entry,
+          score,
+          isOpen: hasOpen && openUrlSet.has(key),
+        })
+      }
     }
 
     scored.sort((a, b) => {
+      if (a.isOpen !== b.isOpen) return a.isOpen ? -1 : 1
       if (b.score !== a.score) return b.score - a.score
       return b.entry.lastVisitTime - a.entry.lastVisitTime
     })
     return scored.map((x) => x.entry)
-  }, [allEntries, deferredQuery, dateRange])
+  }, [indexedEntries, openUrlSet, deferredQuery, dateRange])
 
   React.useEffect(() => {
     setPage(1)
@@ -295,17 +341,18 @@ export function HistoryPanel() {
               }
             : undefined
         }
-        title="确认删除历史记录"
+        title="删除历史记录"
       >
         {confirmDelete && (
           <div className="flex flex-col gap-4">
-            <p className="text-[13px] leading-relaxed break-all text-muted-foreground">
-              确定要从 Chrome 浏览历史中删除{" "}
-              <strong className="font-semibold text-foreground">
+            <div className="flex flex-col gap-1.5">
+              <p className="text-[13.5px] leading-snug font-medium break-all text-foreground">
                 {confirmDelete.title}
-              </strong>{" "}
-              吗？此操作无法撤销
-            </p>
+              </p>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                删除后无法撤销
+              </p>
+            </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
@@ -322,7 +369,7 @@ export function HistoryPanel() {
                 }}
                 className="td-btn-danger"
               >
-                确认删除
+                删除
               </button>
             </div>
           </div>

@@ -73,7 +73,7 @@ export function StarFolderPickerDialog() {
       <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
         <div className="flex flex-col gap-1.5">
           <label className="text-xs font-medium text-muted-foreground">
-            所属分组
+            分组
           </label>
           <DropdownSelect
             value={folder}
@@ -87,7 +87,7 @@ export function StarFolderPickerDialog() {
 
         <div className="flex flex-col gap-1.5">
           <label className="text-xs font-medium text-muted-foreground">
-            备注（选填）
+            备注
           </label>
           <input
             value={note}
@@ -102,7 +102,7 @@ export function StarFolderPickerDialog() {
             取消
           </button>
           <button type="submit" className="td-btn-primary">
-            保存收藏
+            保存
           </button>
         </div>
       </form>

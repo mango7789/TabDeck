@@ -786,7 +786,7 @@ export function StarredPanel() {
           setAddOpen(false)
           setEditing(null)
         }}
-        title={editing ? "编辑收藏页面" : "添加收藏页面"}
+        title={editing ? "编辑收藏" : "添加收藏"}
         maxWidth="md"
       >
         <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
@@ -840,7 +840,7 @@ export function StarredPanel() {
 
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-medium text-muted-foreground">
-              备注（选填）
+              备注
             </label>
             <input
               value={note}
@@ -895,7 +895,7 @@ export function StarredPanel() {
                 默认隐私上锁
               </span>
               <span className="text-[11px] text-muted-foreground">
-                排在末尾并默认遮罩隐藏，关闭此项可恢复为普通分组
+                排在末尾并默认遮罩隐藏
               </span>
             </div>
             <input
@@ -938,34 +938,23 @@ export function StarredPanel() {
             : undefined
         }
         title={
-          confirmDelete?.kind === "folder" ? "确认移除分组" : "确认取消收藏"
+          confirmDelete?.kind === "folder" ? "移除分组" : "取消收藏"
         }
       >
         {confirmDelete && (
           <div className="flex flex-col gap-4">
-            <p className="text-[13px] leading-relaxed break-all text-muted-foreground">
-              {confirmDelete.kind === "folder" ? (
-                <>
-                  确定要移除分组{" "}
-                  <strong className="font-semibold text-foreground">
-                    {confirmDelete.name}
-                  </strong>{" "}
-                  吗？其中的页面会完整保留并自动退回默认分组
-                </>
-              ) : (
-                <>
-                  确定要从{" "}
-                  <strong className="font-semibold text-foreground">
-                    {confirmDelete.folder}
-                  </strong>{" "}
-                  移除{" "}
-                  <strong className="font-semibold text-foreground">
-                    {confirmDelete.title}
-                  </strong>{" "}
-                  吗？
-                </>
-              )}
-            </p>
+            <div className="flex flex-col gap-1.5">
+              <p className="text-[13.5px] leading-snug font-medium break-all text-foreground">
+                {confirmDelete.kind === "folder"
+                  ? confirmDelete.name
+                  : confirmDelete.title}
+              </p>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {confirmDelete.kind === "folder"
+                  ? "组内页面将归入未分类"
+                  : `从「${confirmDelete.folder}」移除`}
+              </p>
+            </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
@@ -986,7 +975,7 @@ export function StarredPanel() {
                 }}
                 className="td-btn-danger"
               >
-                确认移除
+                移除
               </button>
             </div>
           </div>

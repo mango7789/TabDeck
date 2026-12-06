@@ -3,6 +3,7 @@ import {
   BookmarkPlusIcon,
   CheckIcon,
   ExternalLinkIcon,
+  KeyboardIcon,
   StarFilledIcon,
   StarIcon,
   TabDeckLogo,
@@ -46,7 +47,7 @@ async function openTabDeckHome(): Promise<void> {
   if (existing?.id !== undefined) {
     await chrome.tabs.update(existing.id, { active: true })
   } else {
-    await chrome.tabs.create({ url: ownUrl })
+    await chrome.tabs.create({ url: "chrome://newtab" })
   }
   window.close()
 }
@@ -60,6 +61,7 @@ export function CapturePopup() {
   )
   const [bookmarkFolderId, setBookmarkFolderId] = React.useState("1")
   const [bookmarkSaved, setBookmarkSaved] = React.useState(false)
+  const [alreadyBookmarked, setAlreadyBookmarked] = React.useState(false)
   const [starFeedback, setStarFeedback] = React.useState<string | null>(null)
   const [loading, setLoading] = React.useState(true)
 
@@ -123,6 +125,19 @@ export function CapturePopup() {
           opts.push({ value: "1", label: "书签栏根目录" })
           setBookmarkFolders(opts)
           if (opts[0]) setBookmarkFolderId(opts[0].value)
+
+          if (chrome.tabs) {
+            const [activeTab] = await chrome.tabs.query({
+              active: true,
+              currentWindow: true,
+            })
+            if (activeTab?.url && isSavableWebUrl(activeTab.url)) {
+              const found = await chrome.bookmarks.search({
+                url: activeTab.url,
+              })
+              if (found.length > 0) setAlreadyBookmarked(true)
+            }
+          }
         }
       } finally {
         setLoading(false)
@@ -182,14 +197,32 @@ export function CapturePopup() {
             TabDeck
           </span>
         </div>
-        <button
-          type="button"
-          onClick={() => void openTabDeckHome()}
-          className="inline-flex h-7 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-        >
-          打开看板
-          <ExternalLinkIcon size={12} />
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            title="设置快捷键"
+            aria-label="设置快捷键"
+            onClick={() => {
+              if (typeof chrome !== "undefined" && chrome.tabs?.create) {
+                void chrome.tabs.create({
+                  url: "chrome://extensions/shortcuts",
+                })
+                window.close()
+              }
+            }}
+            className="inline-flex size-7 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <KeyboardIcon size={13} />
+          </button>
+          <button
+            type="button"
+            onClick={() => void openTabDeckHome()}
+            className="inline-flex h-7 items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            打开看板
+            <ExternalLinkIcon size={12} />
+          </button>
+        </div>
       </header>
 
       {loading ? (
@@ -199,17 +232,17 @@ export function CapturePopup() {
       ) : !savable ? (
         <div className="td-card flex flex-col items-center gap-2.5 p-5 text-center">
           <p className="text-[13px] font-medium text-foreground">
-            当前页面不支持网页收藏
+            当前页面不支持收藏
           </p>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            请在常规网页（http / https）中收藏，或直接打开看板管理全部书签
+            仅支持常规网页
           </p>
           <button
             type="button"
             onClick={() => void openTabDeckHome()}
             className="td-btn-primary mt-1 h-9 w-full rounded-[10px]"
           >
-            直达 TabDeck 看板
+            打开 TabDeck
           </button>
         </div>
       ) : (
@@ -297,8 +330,13 @@ export function CapturePopup() {
                   size={13.5}
                   className="text-muted-foreground"
                 />
-                存入 Chrome 书签栏
+                Chrome 书签栏
               </span>
+              {alreadyBookmarked && !bookmarkSaved && (
+                <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                  已在书签栏
+                </span>
+              )}
             </div>
 
             <DropdownSelect
@@ -330,7 +368,7 @@ export function CapturePopup() {
               ) : (
                 <>
                   <BookmarkPlusIcon size={13.5} />
-                  保存到所选书签组
+                  存入书签栏
                 </>
               )}
             </button>

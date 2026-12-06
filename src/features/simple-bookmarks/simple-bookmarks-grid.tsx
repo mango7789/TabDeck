@@ -683,14 +683,16 @@ export function SimpleBookmarksGrid() {
       >
         {modal?.type === "delete" ? (
           <div className="flex flex-col gap-4">
-            <p className="text-[13px] leading-relaxed break-all text-muted-foreground">
-              确定要删除{" "}
-              <strong className="font-semibold text-foreground">
+            <div className="flex flex-col gap-1.5">
+              <p className="text-[13.5px] leading-snug font-medium break-all text-foreground">
                 {modal.title}
-              </strong>
-              {modal.isFolder ? " 及其中的所有书签" : ""}
-              吗？此操作会同步至 Chrome 书签栏且无法撤销
-            </p>
+              </p>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {modal.isFolder
+                  ? "同步删除该组及全部书签，无法撤销"
+                  : "同步从书签栏删除，无法撤销"}
+              </p>
+            </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
@@ -704,7 +706,7 @@ export function SimpleBookmarksGrid() {
                 onClick={() => void handleDeleteConfirm()}
                 className="td-btn-danger"
               >
-                确认删除
+                删除
               </button>
             </div>
           </div>
@@ -750,7 +752,7 @@ export function SimpleBookmarksGrid() {
                     默认隐私上锁
                   </span>
                   <span className="text-[11px] text-muted-foreground">
-                    排在末尾并默认遮罩隐藏，关闭此项可恢复为普通分组
+                    排在末尾并默认遮罩隐藏
                   </span>
                 </div>
                 <input

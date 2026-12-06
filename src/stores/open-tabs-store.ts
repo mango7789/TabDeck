@@ -45,6 +45,39 @@ function fastNormalizeHttpNoTracking(raw: string): string {
   return `https://${host}${rest}`.replace(/\/+$/, "")
 }
 
+const HASH_ROUTE_HOSTS = new Set([
+  "mail.google.com",
+  "outlook.live.com",
+  "outlook.office.com",
+  "outlook.office365.com",
+  "mail.qq.com",
+  "exmail.qq.com",
+  "mail.163.com",
+  "mail.126.com",
+  "web.telegram.org",
+])
+
+function shouldKeepHash(host: string, rawHash: string): boolean {
+  if (!rawHash) return false
+  if (HASH_ROUTE_HOSTS.has(host)) return true
+  return (
+    rawHash.includes("/") || rawHash.includes("?") || rawHash.includes("=")
+  )
+}
+
+function extractNormalizedHost(urlWithHttpsPrefix: string): string {
+  const protoEnd = urlWithHttpsPrefix.startsWith("http://") ? 7 : 8
+  let end = urlWithHttpsPrefix.indexOf("/", protoEnd)
+  const qIdx = urlWithHttpsPrefix.indexOf("?", protoEnd)
+  if (qIdx !== -1 && (end === -1 || qIdx < end)) end = qIdx
+  const rawHost =
+    end === -1
+      ? urlWithHttpsPrefix.slice(protoEnd)
+      : urlWithHttpsPrefix.slice(protoEnd, end)
+  const lower = rawHost.toLowerCase()
+  return lower.startsWith("www.") ? lower.slice(4) : lower
+}
+
 export function canonicalizeOpenUrl(rawUrl: string): string {
   const cached = canonicalOpenUrlCache.get(rawUrl)
   if (cached !== undefined) return cached
@@ -54,6 +87,8 @@ export function canonicalizeOpenUrl(rawUrl: string): string {
 
   const hashIdx = trimmed.indexOf("#")
   const noHash = hashIdx === -1 ? trimmed : trimmed.slice(0, hashIdx)
+  const rawHash =
+    hashIdx === -1 ? "" : trimmed.slice(hashIdx + 1).replace(/\/+$/, "")
 
   let result: string
   const lowerPrefix = noHash.slice(0, 8).toLowerCase()
@@ -61,13 +96,13 @@ export function canonicalizeOpenUrl(rawUrl: string): string {
     lowerPrefix.startsWith("https://") || lowerPrefix.startsWith("http://")
 
   if (isHttpOrHttps) {
+    const normalizedInput = lowerPrefix.startsWith("http://")
+      ? `http://${noHash.slice(7)}`
+      : `https://${noHash.slice(8)}`
+    const host = extractNormalizedHost(normalizedInput)
     const qIdx = noHash.indexOf("?")
     if (qIdx === -1 || !TRACKING_QUERY_HINT_RE.test(noHash.slice(qIdx + 1))) {
-      result = fastNormalizeHttpNoTracking(
-        lowerPrefix.startsWith("http://")
-          ? `http://${noHash.slice(7)}`
-          : `https://${noHash.slice(8)}`
-      )
+      result = fastNormalizeHttpNoTracking(normalizedInput)
     } else {
       try {
         const parsed = new URL(noHash)
@@ -94,8 +129,14 @@ export function canonicalizeOpenUrl(rawUrl: string): string {
         result = noHash.replace(/\/+$/, "")
       }
     }
+    if (shouldKeepHash(host, rawHash)) {
+      result = `${result}#${rawHash}`
+    }
   } else {
     result = normalizeStarUrl(noHash).replace(/\/+$/, "")
+    if (rawHash && shouldKeepHash("", rawHash)) {
+      result = `${result}#${rawHash}`
+    }
   }
 
   if (canonicalOpenUrlCache.size > 4000) {

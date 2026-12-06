@@ -296,3 +296,11 @@ export const CopyCleanIcon = createIcon(
     <path d="M5 15.5H4.8a1.8 1.8 0 0 1-1.8-1.8V5.8A1.8 1.8 0 0 1 4.8 4h7.9a1.8 1.8 0 0 1 1.8 1.8V6" />
   </>
 )
+
+export const KeyboardIcon = createIcon(
+  "KeyboardIcon",
+  <>
+    <rect x="3" y="6" width="18" height="12" rx="2.4" />
+    <path d="M7 10h.01M10.5 10h.01M14 10h.01M17 10h.01M7.5 14h9" />
+  </>
+)

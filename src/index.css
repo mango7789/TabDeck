@@ -1,40 +1,42 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f5f6f8;
-  --foreground: #18181b;
+  --background: #e9eef5;
+  --foreground: #0f172a;
   --card: #ffffff;
-  --card-foreground: #18181b;
-  --primary: #0071e3;
+  --card-foreground: #0f172a;
+  --primary: #3b5bdb;
   --primary-foreground: #ffffff;
-  --muted: #eceef2;
-  --muted-foreground: #6b7280;
-  --accent: #f1f3f7;
-  --accent-foreground: #18181b;
-  --destructive: #dc2626;
-  --border: rgba(15, 23, 42, 0.08);
-  --ring: rgba(0, 113, 227, 0.42);
-  --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 4px 12px rgba(15, 23, 42, 0.02);
-  --card-shadow-hover: 0 2px 6px rgba(15, 23, 42, 0.045), 0 10px 24px -4px rgba(15, 23, 42, 0.055);
+  --muted: #dfe6f0;
+  --muted-foreground: #526075;
+  --accent: #edf2fa;
+  --accent-foreground: #0f172a;
+  --destructive: #d03838;
+  --border: rgba(15, 23, 42, 0.085);
+  --border-hover: rgba(59, 91, 219, 0.28);
+  --ring: rgba(59, 91, 219, 0.36);
+  --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 6px 18px -4px rgba(15, 23, 42, 0.055);
+  --card-shadow-hover: 0 4px 10px rgba(15, 23, 42, 0.07), 0 14px 28px -6px rgba(59, 91, 219, 0.12);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0e0f12;
-    --foreground: #f4f4f6;
-    --card: #17181d;
-    --card-foreground: #f4f4f6;
-    --primary: #0a84ff;
+    --background: #0b0f17;
+    --foreground: #eef2f9;
+    --card: #131926;
+    --card-foreground: #eef2f9;
+    --primary: #6384ff;
     --primary-foreground: #ffffff;
-    --muted: #22242c;
-    --muted-foreground: #9498a4;
-    --accent: #252831;
-    --accent-foreground: #f4f4f6;
-    --destructive: #ef4444;
-    --border: rgba(255, 255, 255, 0.08);
-    --ring: rgba(10, 132, 255, 0.48);
-    --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
-    --card-shadow-hover: 0 8px 24px -4px rgba(0, 0, 0, 0.42);
+    --muted: #1b2333;
+    --muted-foreground: #8f9db5;
+    --accent: #1e283b;
+    --accent-foreground: #eef2f9;
+    --destructive: #e25555;
+    --border: rgba(148, 163, 184, 0.14);
+    --border-hover: rgba(99, 132, 255, 0.38);
+    --ring: rgba(99, 132, 255, 0.45);
+    --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    --card-shadow-hover: 0 10px 26px -4px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.07);
   }
 }
 
@@ -106,6 +108,7 @@
 }
 
 .td-card-interactive:hover {
+  border-color: var(--border-hover);
   box-shadow: var(--card-shadow-hover);
 }
 
@@ -132,6 +135,7 @@
 }
 
 .td-btn:hover:not(:disabled) {
+  border-color: var(--border-hover);
   background-color: var(--accent);
 }
 
@@ -153,7 +157,7 @@
   font-size: 13px;
   font-weight: 500;
   color: var(--primary-foreground);
-  box-shadow: 0 1px 2px rgba(0, 113, 227, 0.22);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--primary) 26%, transparent);
   transition: opacity 140ms ease;
   user-select: none;
 }
