@@ -5,6 +5,7 @@ import {
   StarIcon,
   Layers01Icon,
   Clock01Icon,
+  Analytics01Icon,
   Cancel01Icon,
   PlusSignIcon,
 } from "@hugeicons/core-free-icons"
@@ -15,19 +16,21 @@ import {
 } from "@/features/open-tabs/open-tabs-panel"
 import { StarredPanel } from "@/features/starred-tab/starred-panel"
 import { HistoryPanel } from "@/features/history/history-panel"
+import { StatsPanel } from "@/features/stats/stats-panel"
 import { StarFolderPickerDialog } from "@/components/star-folder-picker-dialog"
 import { useChromeBookmarksStore } from "@/stores/chrome-bookmarks-store"
 import { useStarredStore } from "@/stores/starred-store"
 import { useLockStore } from "@/stores/lock-store"
 import { cn } from "@/lib/utils"
 
-type ActiveTab = "bookmarks" | "open" | "starred" | "history"
+type ActiveTab = "bookmarks" | "open" | "starred" | "history" | "stats"
 
 const DEFAULT_TAB_ORDER: ActiveTab[] = [
   "bookmarks",
   "open",
   "starred",
   "history",
+  "stats",
 ]
 const TAB_ORDER_KEY = "bbb_tab_order_v1"
 const ACTIVE_TAB_KEY = "bbb_active_tab_v1"
@@ -218,6 +221,7 @@ export function App() {
       count: starredCount > 0 ? starredCount : undefined,
     },
     history: { label: "历史", icon: Clock01Icon },
+    stats: { label: "统计", icon: Analytics01Icon },
   }
 
   return (
@@ -336,6 +340,8 @@ export function App() {
             <StarredPanel />
           ) : activeTab === "history" ? (
             <HistoryPanel />
+          ) : activeTab === "stats" ? (
+            <StatsPanel />
           ) : (
             <SimpleBookmarksGrid createFolderTrigger={createFolderTrigger} />
           )}
