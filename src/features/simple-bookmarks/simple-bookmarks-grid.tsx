@@ -17,10 +17,11 @@ import {
   useIsUrlOpen,
 } from "@/components/ui/open-status-badge"
 import { SearchInput } from "@/components/ui/search-input"
+import { TintedCard } from "@/components/ui/tinted-card"
 import { fuzzyScorePrepared, prepareFuzzyQuery } from "@/lib/fuzzy-match"
 import { distributeMasonry, useResponsiveCols } from "@/lib/layout"
 import { openSmartLink } from "@/lib/open-or-focus-tab"
-import { cn, getCardTintClass } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 import {
   useChromeBookmarksStore,
   type SimpleBookmark,
@@ -487,8 +488,11 @@ export function SimpleBookmarksGrid() {
                     dropTarget?.folderId === folder.id &&
                     !dropTarget.bookmarkId
                   return (
-                    <section
+                    <TintedCard
                       key={folder.id}
+                      sampleUrl={folder.bookmarks[0]?.url ?? ""}
+                      fallbackKey={folder.title || folder.id}
+                      disableFaviconTint={isHidden}
                       onDragOver={(e) => {
                         if (!isHidden) handleCardDragOver(e, folder.id)
                       }}
@@ -507,8 +511,7 @@ export function SimpleBookmarksGrid() {
                         if (!isHidden) handleCardDrop(e, folder.id)
                       }}
                       className={cn(
-                        "td-card-interactive group/card flex flex-col gap-2 px-3.5 py-4",
-                        getCardTintClass(folder.title || folder.id),
+                        "group/card flex flex-col gap-2 px-3.5 py-4",
                         isCardDropHover &&
                           "border-primary/50 ring-2 ring-primary/20"
                       )}
@@ -651,7 +654,7 @@ export function SimpleBookmarksGrid() {
                           )}
                         </div>
                       )}
-                    </section>
+                    </TintedCard>
                   )
                 }
               )}

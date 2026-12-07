@@ -15,8 +15,8 @@ import { SimpleFavicon } from "@/components/simple-favicon"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Modal } from "@/components/ui/modal"
 import { SearchInput } from "@/components/ui/search-input"
+import { TintedCard } from "@/components/ui/tinted-card"
 import { formatTabTimeFast } from "@/lib/date-format"
-import { useFaviconTint } from "@/lib/favicon-tint"
 import { fuzzyScorePrepared, prepareFuzzyQuery } from "@/lib/fuzzy-match"
 import { distributeMasonry, useResponsiveCols } from "@/lib/layout"
 import { cn } from "@/lib/utils"
@@ -164,7 +164,6 @@ const OpenTabGroupCard = React.memo(function OpenTabGroupCard({
   onRequestStashGroup: (domainName: string, groupTabs: OpenTabEntry[]) => void
 }) {
   const firstUrl = groupTabs[0]!.url
-  const tintRgb = useFaviconTint(domainName, firstUrl)
   const groupDupIds = React.useMemo(
     () =>
       groupTabs
@@ -174,16 +173,9 @@ const OpenTabGroupCard = React.memo(function OpenTabGroupCard({
   )
 
   return (
-    <section
-      style={
-        tintRgb
-          ? ({ "--card-tint-rgb": tintRgb } as React.CSSProperties)
-          : undefined
-      }
-      className={cn(
-        "td-card-interactive group/card flex flex-col gap-2 p-4",
-        tintRgb && "td-card-favicon-tint"
-      )}
+    <TintedCard
+      sampleUrl={firstUrl}
+      className="group/card flex flex-col gap-2 p-4"
     >
       <div className="flex h-7 items-center justify-between gap-2 px-2">
         <div className="flex min-w-0 items-center gap-2">
@@ -241,7 +233,7 @@ const OpenTabGroupCard = React.memo(function OpenTabGroupCard({
           />
         ))}
       </div>
-    </section>
+    </TintedCard>
   )
 })
 
