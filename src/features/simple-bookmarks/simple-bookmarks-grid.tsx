@@ -20,7 +20,7 @@ import { SearchInput } from "@/components/ui/search-input"
 import { fuzzyScorePrepared, prepareFuzzyQuery } from "@/lib/fuzzy-match"
 import { distributeMasonry, useResponsiveCols } from "@/lib/layout"
 import { openSmartLink } from "@/lib/open-or-focus-tab"
-import { cn } from "@/lib/utils"
+import { cn, getCardTintClass } from "@/lib/utils"
 import {
   useChromeBookmarksStore,
   type SimpleBookmark,
@@ -508,6 +508,7 @@ export function SimpleBookmarksGrid() {
                       }}
                       className={cn(
                         "td-card-interactive group/card flex flex-col gap-2 px-3.5 py-4",
+                        getCardTintClass(folder.title || folder.id),
                         isCardDropHover &&
                           "border-primary/50 ring-2 ring-primary/20"
                       )}

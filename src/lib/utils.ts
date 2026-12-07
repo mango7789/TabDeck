@@ -43,3 +43,24 @@ export function extractHostFast(rawUrl: string): string {
   const host = rawUrl.slice(start, end).toLowerCase()
   return host.startsWith("www.") ? host.slice(4) : host
 }
+
+const CARD_TINT_CLASSES = [
+  "td-card-tint-0",
+  "td-card-tint-1",
+  "td-card-tint-2",
+  "td-card-tint-3",
+  "td-card-tint-4",
+  "td-card-tint-5",
+] as const
+
+/**
+ * 按分组名称稳定映射到 6 组低饱和卡片微染色类，零对象分配
+ */
+export function getCardTintClass(key: string): string {
+  let hash = 2166136261
+  for (let i = 0; i < key.length; i++) {
+    hash ^= key.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return CARD_TINT_CLASSES[(hash >>> 0) % CARD_TINT_CLASSES.length]!
+}

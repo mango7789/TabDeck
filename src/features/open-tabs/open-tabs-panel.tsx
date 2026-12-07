@@ -18,7 +18,7 @@ import { SearchInput } from "@/components/ui/search-input"
 import { formatTabTimeFast } from "@/lib/date-format"
 import { fuzzyScorePrepared, prepareFuzzyQuery } from "@/lib/fuzzy-match"
 import { distributeMasonry, useResponsiveCols } from "@/lib/layout"
-import { cn } from "@/lib/utils"
+import { cn, getCardTintClass } from "@/lib/utils"
 import {
   canonicalizeOpenUrl,
   useOpenTabsStore,
@@ -371,7 +371,10 @@ export function OpenTabsPanel() {
                   return (
                     <section
                       key={domainName}
-                      className="td-card-interactive group/card flex flex-col gap-2 p-4"
+                      className={cn(
+                        "td-card-interactive group/card flex flex-col gap-2 p-4",
+                        getCardTintClass(domainName)
+                      )}
                     >
                       <div className="flex h-7 items-center justify-between gap-2 px-2">
                         <div className="flex min-w-0 items-center gap-2">

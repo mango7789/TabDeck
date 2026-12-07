@@ -112,6 +112,59 @@
   box-shadow: var(--card-shadow-hover);
 }
 
+/* 6 组低饱和矿物雾感卡片微染色（浅色清透区分，深色柔和微暖/微冷） */
+.td-card-tint-0 {
+  background-color: #f5f9ff;
+  border-color: rgba(59, 91, 219, 0.13);
+}
+.td-card-tint-1 {
+  background-color: #f4fbf7;
+  border-color: rgba(16, 155, 110, 0.13);
+}
+.td-card-tint-2 {
+  background-color: #fdf9f2;
+  border-color: rgba(194, 128, 38, 0.14);
+}
+.td-card-tint-3 {
+  background-color: #f8f6ff;
+  border-color: rgba(116, 82, 214, 0.13);
+}
+.td-card-tint-4 {
+  background-color: #f3fbfc;
+  border-color: rgba(14, 148, 168, 0.13);
+}
+.td-card-tint-5 {
+  background-color: #fef6f8;
+  border-color: rgba(205, 78, 118, 0.13);
+}
+
+@media (prefers-color-scheme: dark) {
+  .td-card-tint-0 {
+    background-color: #131b2b;
+    border-color: rgba(99, 132, 255, 0.18);
+  }
+  .td-card-tint-1 {
+    background-color: #121e1d;
+    border-color: rgba(52, 211, 153, 0.16);
+  }
+  .td-card-tint-2 {
+    background-color: #1e1a15;
+    border-color: rgba(245, 180, 82, 0.17);
+  }
+  .td-card-tint-3 {
+    background-color: #1a1729;
+    border-color: rgba(155, 126, 245, 0.18);
+  }
+  .td-card-tint-4 {
+    background-color: #111d24;
+    border-color: rgba(56, 189, 210, 0.17);
+  }
+  .td-card-tint-5 {
+    background-color: #21161d;
+    border-color: rgba(236, 112, 150, 0.17);
+  }
+}
+
 .td-btn {
   display: inline-flex;
   height: 2.25rem;

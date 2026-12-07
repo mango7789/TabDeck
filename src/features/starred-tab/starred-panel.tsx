@@ -28,7 +28,7 @@ import { cleanPageTitle } from "@/lib/clean-title"
 import { fuzzyScorePrepared, prepareFuzzyQuery } from "@/lib/fuzzy-match"
 import { distributeMasonry, useResponsiveCols } from "@/lib/layout"
 import { openSmartLink } from "@/lib/open-or-focus-tab"
-import { cn, extractHostFast } from "@/lib/utils"
+import { cn, extractHostFast, getCardTintClass } from "@/lib/utils"
 import { useLockStore } from "@/stores/lock-store"
 import {
   canonicalizeOpenUrl,
@@ -621,6 +621,7 @@ export function StarredPanel() {
                     }}
                     className={cn(
                       "td-card-interactive group/card flex flex-col gap-2 px-3.5 py-4",
+                      getCardTintClass(groupName),
                       isCardDropHover &&
                         "border-primary/50 ring-2 ring-primary/20"
                     )}
