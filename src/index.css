@@ -165,6 +165,19 @@
   }
 }
 
+/* 基于网站图标主色的极淡自适应底色 */
+.td-card-favicon-tint {
+  background-color: color-mix(in srgb, rgb(var(--card-tint-rgb)) 4.5%, var(--card));
+  border-color: color-mix(in srgb, rgb(var(--card-tint-rgb)) 15%, var(--border));
+}
+
+@media (prefers-color-scheme: dark) {
+  .td-card-favicon-tint {
+    background-color: color-mix(in srgb, rgb(var(--card-tint-rgb)) 9%, var(--card));
+    border-color: color-mix(in srgb, rgb(var(--card-tint-rgb)) 22%, var(--border));
+  }
+}
+
 .td-btn {
   display: inline-flex;
   height: 2.25rem;

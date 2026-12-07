@@ -16,9 +16,10 @@ import { EmptyState } from "@/components/ui/empty-state"
 import { Modal } from "@/components/ui/modal"
 import { SearchInput } from "@/components/ui/search-input"
 import { formatTabTimeFast } from "@/lib/date-format"
+import { useFaviconTint } from "@/lib/favicon-tint"
 import { fuzzyScorePrepared, prepareFuzzyQuery } from "@/lib/fuzzy-match"
 import { distributeMasonry, useResponsiveCols } from "@/lib/layout"
-import { cn, getCardTintClass } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 import {
   canonicalizeOpenUrl,
   useOpenTabsStore,
@@ -141,6 +142,109 @@ const OpenTabRow = React.memo(function OpenTabRow({
   )
 })
 
+const OpenTabGroupCard = React.memo(function OpenTabGroupCard({
+  domainName,
+  groupTabs,
+  duplicateTabIdSet,
+  onActivate,
+  onToggleMute,
+  onRequestCloseSingle,
+  onRequestCloseGroup,
+  onRequestCloseDuplicates,
+  onRequestStashGroup,
+}: {
+  domainName: string
+  groupTabs: OpenTabEntry[]
+  duplicateTabIdSet: ReadonlySet<number>
+  onActivate: (tab: OpenTabEntry) => void
+  onToggleMute: (tab: OpenTabEntry) => void
+  onRequestCloseSingle: (tab: OpenTabEntry) => void
+  onRequestCloseGroup: (domainName: string, groupTabs: OpenTabEntry[]) => void
+  onRequestCloseDuplicates: (domainName: string, dupIds: number[]) => void
+  onRequestStashGroup: (domainName: string, groupTabs: OpenTabEntry[]) => void
+}) {
+  const firstUrl = groupTabs[0]!.url
+  const tintRgb = useFaviconTint(domainName, firstUrl)
+  const groupDupIds = React.useMemo(
+    () =>
+      groupTabs
+        .filter((t) => duplicateTabIdSet.has(t.id))
+        .map((t) => t.id),
+    [groupTabs, duplicateTabIdSet]
+  )
+
+  return (
+    <section
+      style={
+        tintRgb
+          ? ({ "--card-tint-rgb": tintRgb } as React.CSSProperties)
+          : undefined
+      }
+      className={cn(
+        "td-card-interactive group/card flex flex-col gap-2 p-4",
+        tintRgb && "td-card-favicon-tint"
+      )}
+    >
+      <div className="flex h-7 items-center justify-between gap-2 px-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <SimpleFavicon url={firstUrl} title={domainName} size={15} />
+          <h2 className="truncate text-[13.5px] font-semibold text-foreground">
+            {domainName}
+          </h2>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {groupTabs.length}
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          {groupDupIds.length > 0 && (
+            <button
+              type="button"
+              title="关闭此组重复标签页"
+              onClick={() => onRequestCloseDuplicates(domainName, groupDupIds)}
+              className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10"
+            >
+              去重 ({groupDupIds.length})
+            </button>
+          )}
+          {groupTabs.length > 1 && (
+            <button
+              type="button"
+              title="暂存到收藏"
+              onClick={() => onRequestStashGroup(domainName, groupTabs)}
+              className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              暂存
+            </button>
+          )}
+          {groupTabs.length > 1 && (
+            <button
+              type="button"
+              title="关闭此组全部标签页"
+              onClick={() => onRequestCloseGroup(domainName, groupTabs)}
+              className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+            >
+              关闭全部
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="no-scrollbar flex max-h-[178px] flex-col gap-0.5 overflow-y-auto">
+        {groupTabs.map((tab) => (
+          <OpenTabRow
+            key={tab.id}
+            tab={tab}
+            isDuplicate={duplicateTabIdSet.has(tab.id)}
+            onActivate={onActivate}
+            onToggleMute={onToggleMute}
+            onRequestClose={onRequestCloseSingle}
+          />
+        ))}
+      </div>
+    </section>
+  )
+})
+
 export function OpenTabsPanel() {
   const tabs = useOpenTabsStore((s) => s.tabs)
   const toggleTabMute = useOpenTabsStore((s) => s.toggleTabMute)
@@ -245,6 +349,40 @@ export function OpenTabsPanel() {
       target: tab.title,
     })
   }, [])
+
+  const handleRequestCloseGroup = React.useCallback(
+    (domainName: string, groupTabs: OpenTabEntry[]) => {
+      setConfirmClose({
+        ids: groupTabs.map((t) => t.id),
+        target: domainName,
+        count: groupTabs.length,
+      })
+    },
+    []
+  )
+
+  const handleRequestCloseDuplicates = React.useCallback(
+    (domainName: string, dupIds: number[]) => {
+      setConfirmClose({
+        ids: dupIds,
+        target: domainName,
+        count: dupIds.length,
+        isDuplicateClean: true,
+      })
+    },
+    []
+  )
+
+  const handleRequestStashGroup = React.useCallback(
+    (domainName: string, groupTabs: OpenTabEntry[]) => {
+      setStashModal({
+        tabs: groupTabs,
+        folderName: defaultStashFolderName(domainName),
+        closeAfter: true,
+      })
+    },
+    []
+  )
 
   const executeStash = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -364,100 +502,20 @@ export function OpenTabsPanel() {
           >
             {columns.map((colGroups, colIdx) => (
               <div key={colIdx} className="flex min-w-0 flex-col gap-4">
-                {colGroups.map(([domainName, groupTabs]) => {
-                  const groupDupIds = groupTabs
-                    .filter((t) => duplicateTabIdSet.has(t.id))
-                    .map((t) => t.id)
-                  return (
-                    <section
-                      key={domainName}
-                      className={cn(
-                        "td-card-interactive group/card flex flex-col gap-2 p-4",
-                        getCardTintClass(domainName)
-                      )}
-                    >
-                      <div className="flex h-7 items-center justify-between gap-2 px-2">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <SimpleFavicon
-                            url={groupTabs[0]!.url}
-                            title={domainName}
-                            size={15}
-                          />
-                          <h2 className="truncate text-[13.5px] font-semibold text-foreground">
-                            {domainName}
-                          </h2>
-                          <span className="text-xs text-muted-foreground tabular-nums">
-                            {groupTabs.length}
-                          </span>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1">
-                          {groupDupIds.length > 0 && (
-                            <button
-                              type="button"
-                              title="关闭此组重复标签页"
-                              onClick={() =>
-                                setConfirmClose({
-                                  ids: groupDupIds,
-                                  target: domainName,
-                                  count: groupDupIds.length,
-                                  isDuplicateClean: true,
-                                })
-                              }
-                              className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10"
-                            >
-                              去重 ({groupDupIds.length})
-                            </button>
-                          )}
-                          {groupTabs.length > 1 && (
-                            <button
-                              type="button"
-                              title="暂存到收藏"
-                              onClick={() =>
-                                setStashModal({
-                                  tabs: groupTabs,
-                                  folderName: defaultStashFolderName(domainName),
-                                  closeAfter: true,
-                                })
-                              }
-                              className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                            >
-                              暂存
-                            </button>
-                          )}
-                          {groupTabs.length > 1 && (
-                            <button
-                              type="button"
-                              title="关闭此组全部标签页"
-                              onClick={() =>
-                                setConfirmClose({
-                                  ids: groupTabs.map((t) => t.id),
-                                  target: domainName,
-                                  count: groupTabs.length,
-                                })
-                              }
-                              className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
-                            >
-                              关闭全部
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="no-scrollbar flex max-h-[178px] flex-col gap-0.5 overflow-y-auto">
-                        {groupTabs.map((tab) => (
-                          <OpenTabRow
-                            key={tab.id}
-                            tab={tab}
-                            isDuplicate={duplicateTabIdSet.has(tab.id)}
-                            onActivate={handleActivate}
-                            onToggleMute={handleToggleMute}
-                            onRequestClose={handleRequestCloseSingle}
-                          />
-                        ))}
-                      </div>
-                    </section>
-                  )
-                })}
+                {colGroups.map(([domainName, groupTabs]) => (
+                  <OpenTabGroupCard
+                    key={domainName}
+                    domainName={domainName}
+                    groupTabs={groupTabs}
+                    duplicateTabIdSet={duplicateTabIdSet}
+                    onActivate={handleActivate}
+                    onToggleMute={handleToggleMute}
+                    onRequestCloseSingle={handleRequestCloseSingle}
+                    onRequestCloseGroup={handleRequestCloseGroup}
+                    onRequestCloseDuplicates={handleRequestCloseDuplicates}
+                    onRequestStashGroup={handleRequestStashGroup}
+                  />
+                ))}
               </div>
             ))}
           </div>
