@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/open-status-badge"
 import { SearchInput } from "@/components/ui/search-input"
 import { cleanPageTitle } from "@/lib/clean-title"
+import { useFaviconTint } from "@/lib/favicon-tint"
 import { fuzzyScorePrepared, prepareFuzzyQuery } from "@/lib/fuzzy-match"
 import { distributeMasonry, useResponsiveCols } from "@/lib/layout"
 import { openSmartLink } from "@/lib/open-or-focus-tab"
@@ -40,6 +41,49 @@ import {
   useStarredStore,
   type StarredItem,
 } from "@/stores/starred-store"
+
+function StarGroupSection({
+  groupName,
+  sampleUrl,
+  isHidden,
+  isCardDropHover,
+  onDragOver,
+  onDragLeave,
+  onDrop,
+  children,
+}: {
+  groupName: string
+  sampleUrl: string
+  isHidden: boolean
+  isCardDropHover: boolean
+  onDragOver: (e: React.DragEvent<HTMLElement>) => void
+  onDragLeave: (e: React.DragEvent<HTMLElement>) => void
+  onDrop: (e: React.DragEvent<HTMLElement>) => void
+  children: React.ReactNode
+}) {
+  const hostKey = !isHidden && sampleUrl ? extractHostFast(sampleUrl) : ""
+  const tintRgb = useFaviconTint(hostKey, isHidden ? "" : sampleUrl)
+
+  return (
+    <section
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+      style={
+        tintRgb
+          ? ({ "--card-tint-rgb": tintRgb } as React.CSSProperties)
+          : undefined
+      }
+      className={cn(
+        "td-card-interactive group/card flex flex-col gap-2 px-3.5 py-4",
+        tintRgb ? "td-card-favicon-tint" : getCardTintClass(groupName),
+        isCardDropHover && "border-primary/50 ring-2 ring-primary/20"
+      )}
+    >
+      {children}
+    </section>
+  )
+}
 
 const StarItemRow = React.memo(function StarItemRow({
   item,
@@ -585,8 +629,12 @@ export function StarredPanel() {
                   !dropTarget.itemId
 
                 return (
-                  <section
+                  <StarGroupSection
                     key={groupName}
+                    groupName={groupName}
+                    sampleUrl={groupItems[0]?.url ?? ""}
+                    isHidden={isHidden}
+                    isCardDropHover={isCardDropHover}
                     onDragOver={(e) => {
                       if (isHidden) return
                       e.preventDefault()
@@ -619,12 +667,6 @@ export function StarredPanel() {
                         void moveStar(draggedId, groupName)
                       }
                     }}
-                    className={cn(
-                      "td-card-interactive group/card flex flex-col gap-2 px-3.5 py-4",
-                      getCardTintClass(groupName),
-                      isCardDropHover &&
-                        "border-primary/50 ring-2 ring-primary/20"
-                    )}
                   >
                     <div className="flex h-7 items-center justify-between gap-2 pr-2 pl-4">
                       <div className="flex min-w-0 items-center gap-1.5">
@@ -826,7 +868,7 @@ export function StarredPanel() {
                         )}
                       </div>
                     )}
-                  </section>
+                  </StarGroupSection>
                 )
               })}
             </div>
