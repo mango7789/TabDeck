@@ -109,10 +109,13 @@ function activateOrOpen(item: QuickSearchItem): void {
   void chrome.tabs.create({ url: item.url, active: true })
 }
 
+const PAGE_BATCH = 30
+
 function QuickSearchInner({ onClose }: { onClose: () => void }) {
   const [query, setQuery] = React.useState("")
   const deferredQuery = React.useDeferredValue(query)
   const [activeIdx, setActiveIdx] = React.useState(0)
+  const [visibleLimit, setVisibleLimit] = React.useState(PAGE_BATCH)
   const listRef = React.useRef<HTMLDivElement | null>(null)
 
   const openTabs = useOpenTabsStore((s) => s.tabs)
@@ -135,7 +138,7 @@ function QuickSearchInner({ onClose }: { onClose: () => void }) {
   const results = React.useMemo<QuickSearchItem[]>(() => {
     const tokens = prepareFuzzyQuery(deferredQuery)
     if (tokens.length === 0) {
-      return openTabs.slice(0, 8).map((t) => ({
+      return openTabs.map((t) => ({
         id: `open-${t.id}`,
         kind: "open",
         title: t.title,
@@ -158,22 +161,18 @@ function QuickSearchInner({ onClose }: { onClose: () => void }) {
       const key = canonicalizeOpenUrl(t.url) || t.url
       if (seenKeys.has(key)) continue
       seenKeys.add(key)
-      insertTopK(
-        topOpen,
-        {
-          id: `open-${t.id}`,
-          kind: "open",
-          title: t.title,
-          subtitle: t.domainGroup,
-          url: t.url,
-          tabId: t.id,
-          windowId: t.windowId,
-          isOpen: true,
-          score,
-          timestamp: t.lastAccessed,
-        },
-        6
-      )
+      topOpen.push({
+        id: `open-${t.id}`,
+        kind: "open",
+        title: t.title,
+        subtitle: t.domainGroup,
+        url: t.url,
+        tabId: t.id,
+        windowId: t.windowId,
+        isOpen: true,
+        score,
+        timestamp: t.lastAccessed,
+      })
     }
     topOpen.sort(sortByScoreDesc)
 
@@ -208,7 +207,7 @@ function QuickSearchInner({ onClose }: { onClose: () => void }) {
           score,
           timestamp: it.createdAt,
         },
-        6
+        30
       )
     }
     topStarred.sort(sortByScoreDesc)
@@ -239,7 +238,7 @@ function QuickSearchInner({ onClose }: { onClose: () => void }) {
             isOpen: openUrlSet.has(key),
             score,
           },
-          6
+          30
         )
       }
     }
@@ -261,7 +260,7 @@ function QuickSearchInner({ onClose }: { onClose: () => void }) {
           isOpen: openUrlSet.has(key),
           score,
         },
-        6
+        30
       )
     }
     topBookmarks.sort(sortByScoreDesc)
@@ -286,7 +285,7 @@ function QuickSearchInner({ onClose }: { onClose: () => void }) {
           score,
           timestamp: h.lastVisitTime,
         },
-        8
+        40
       )
     }
     topHistory.sort(sortByScoreDesc)
@@ -308,9 +307,33 @@ function QuickSearchInner({ onClose }: { onClose: () => void }) {
 
   React.useEffect(() => {
     setActiveIdx(0)
+    setVisibleLimit(PAGE_BATCH)
+    if (listRef.current) listRef.current.scrollTop = 0
   }, [deferredQuery])
 
   const safeIdx = results.length > 0 ? Math.min(activeIdx, results.length - 1) : -1
+
+  React.useEffect(() => {
+    if (safeIdx >= visibleLimit) {
+      setVisibleLimit(Math.min(results.length, safeIdx + PAGE_BATCH))
+    }
+  }, [safeIdx, visibleLimit, results.length])
+
+  const visibleResults = React.useMemo(
+    () => results.slice(0, visibleLimit),
+    [results, visibleLimit]
+  )
+
+  const handleListScroll = React.useCallback(
+    (e: React.UIEvent<HTMLDivElement>) => {
+      if (visibleLimit >= results.length) return
+      const el = e.currentTarget
+      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 80) {
+        setVisibleLimit((prev) => Math.min(results.length, prev + PAGE_BATCH))
+      }
+    },
+    [visibleLimit, results.length]
+  )
 
   React.useEffect(() => {
     if (safeIdx < 0 || !listRef.current) return
@@ -384,6 +407,7 @@ function QuickSearchInner({ onClose }: { onClose: () => void }) {
 
         <div
           ref={listRef}
+          onScroll={handleListScroll}
           className="no-scrollbar max-h-[54vh] overflow-y-auto p-2"
         >
           {results.length === 0 ? (
@@ -392,7 +416,7 @@ function QuickSearchInner({ onClose }: { onClose: () => void }) {
             </div>
           ) : (
             <div className="flex flex-col gap-0.5">
-              {results.map((item, idx) => {
+              {visibleResults.map((item, idx) => {
                 const isSelected = idx === safeIdx
                 const timeLabel = item.timestamp
                   ? formatTabTimeFast(item.timestamp)
