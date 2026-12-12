@@ -78,7 +78,7 @@ const BookmarkRow = React.memo(function BookmarkRow({
   onEdit: (b: SimpleBookmark) => void
   onDelete: (b: SimpleBookmark) => void
 }) {
-  const isOpen = useIsUrlOpen(bookmark.url)
+  const isOpen = useIsUrlOpen(bookmark.url, { matchSiteEntry: true })
 
   return (
     <div
@@ -107,7 +107,10 @@ const BookmarkRow = React.memo(function BookmarkRow({
         rel="noopener noreferrer"
         draggable={false}
         onClick={(e) =>
-          openSmartLink(e, bookmark.url, { preferExistingTab: true })
+          openSmartLink(e, bookmark.url, {
+            preferExistingTab: true,
+            matchSiteEntry: true,
+          })
         }
         className="flex min-w-0 flex-1 items-center gap-2.5 outline-none"
       >

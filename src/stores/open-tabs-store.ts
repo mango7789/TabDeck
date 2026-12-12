@@ -28,6 +28,127 @@ const TRACKING_QUERY_HINT_RE =
   /(?:^|&)(?:utm_|spm_id_from=|vd_source=|from_source=|create_from=|fromscene=|share_token=|from=)/i
 
 const canonicalOpenUrlCache = new Map<string, string>()
+const siteEntryKeyCache = new Map<string, string>()
+
+const SITE_ENTRY_PATHS = new Set([
+  "/home",
+  "/app",
+  "/new",
+  "/explore",
+  "/project",
+  "/projects",
+  "/index.html",
+  "/index.htm",
+  "/zh",
+  "/zh-cn",
+  "/zh-hans",
+  "/en",
+  "/en-us",
+  "/mail",
+  "/drive",
+  "/drive/my-drive",
+])
+
+const GOOGLE_ACCOUNT_ENTRY_PATH_RE =
+  /^\/(?:mail\/u\/\d+|drive\/u\/\d+(?:\/my-drive)?)$/
+
+function hasNonTrackingSearchParams(searchParams: URLSearchParams): boolean {
+  for (const [k, v] of searchParams.entries()) {
+    const lower = k.toLowerCase()
+    if (
+      lower.startsWith("utm_") ||
+      TRACKING_PARAM_EXACT.has(lower) ||
+      (lower === "from" && TRACKING_FROM_VALUES.has(v.toLowerCase()))
+    ) {
+      continue
+    }
+    return true
+  }
+  return false
+}
+
+export function getSiteEntryMatchKey(rawUrl: string): string {
+  const trimmed = rawUrl.trim()
+  if (!trimmed) return ""
+  const lowerPrefix = trimmed.slice(0, 8).toLowerCase()
+  if (
+    !lowerPrefix.startsWith("https://") &&
+    !lowerPrefix.startsWith("http://")
+  ) {
+    return ""
+  }
+  try {
+    const parsed = new URL(trimmed)
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "")
+    if (!host) return ""
+    const port = parsed.port
+    const isDefaultPort =
+      !port ||
+      (parsed.protocol === "http:" && port === "80") ||
+      (parsed.protocol === "https:" && port === "443")
+    if (!isDefaultPort) {
+      return `host:${host}:${port}`
+    }
+    const domainGroup = getDomainGroup(trimmed)
+    // Google 系未独立命名的子产品（如 drive / colab / translate）按子域名隔离，避免互相误亮
+    if (domainGroup === "Google") {
+      return `host:${host}`
+    }
+    return domainGroup ? `domain:${domainGroup}` : `host:${host}`
+  } catch {
+    return ""
+  }
+}
+
+export function isSiteEntryUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim()
+  if (!trimmed) return false
+  const lowerPrefix = trimmed.slice(0, 8).toLowerCase()
+  if (
+    !lowerPrefix.startsWith("https://") &&
+    !lowerPrefix.startsWith("http://")
+  ) {
+    return false
+  }
+  try {
+    const parsed = new URL(trimmed)
+    if (hasNonTrackingSearchParams(parsed.searchParams)) return false
+
+    const rawHash = parsed.hash ? parsed.hash.slice(1).replace(/\/+$/, "") : ""
+    const path = parsed.pathname.toLowerCase().replace(/\/+$/, "")
+
+    if (!path) {
+      if (rawHash && (rawHash.includes("/") || rawHash.includes("?"))) {
+        return false
+      }
+      return true
+    }
+
+    if (SITE_ENTRY_PATHS.has(path)) {
+      return !rawHash || (!rawHash.includes("/") && !rawHash.includes("?"))
+    }
+
+    if (GOOGLE_ACCOUNT_ENTRY_PATH_RE.test(path)) {
+      return !rawHash || rawHash.toLowerCase() === "inbox"
+    }
+
+    return false
+  } catch {
+    return false
+  }
+}
+
+export function getOpenSiteEntryKey(rawUrl: string): string {
+  const cached = siteEntryKeyCache.get(rawUrl)
+  if (cached !== undefined) return cached
+
+  const result = isSiteEntryUrl(rawUrl) ? getSiteEntryMatchKey(rawUrl) : ""
+  if (siteEntryKeyCache.size > 4000) {
+    siteEntryKeyCache.clear()
+  }
+  siteEntryKeyCache.set(rawUrl, result)
+  return result
+}
 
 function fastNormalizeHttpNoTracking(raw: string): string {
   const isHttp = raw.startsWith("http://")
@@ -152,6 +273,7 @@ export interface OpenTabEntry {
   title: string
   url: string
   domainGroup: string
+  siteEntryKey: string
   active: boolean
   audible: boolean
   muted: boolean
@@ -162,6 +284,7 @@ interface OpenTabsState {
   tabs: OpenTabEntry[]
   openUrlSet: ReadonlySet<string>
   openDomainSet: ReadonlySet<string>
+  openSiteEntrySet: ReadonlySet<string>
   otherNewTabIds: number[]
   dismissedOtherNewTabs: boolean
   startSync: () => void
@@ -266,6 +389,7 @@ export const useOpenTabsStore = create<OpenTabsState>((set, get) => {
           title: cleanPageTitle(t.title || t.url),
           url: t.url,
           domainGroup: getDomainGroup(t.url),
+          siteEntryKey: getSiteEntryMatchKey(t.url),
           active: Boolean(t.active),
           audible: Boolean(t.audible),
           muted: Boolean(t.mutedInfo?.muted),
@@ -283,14 +407,17 @@ export const useOpenTabsStore = create<OpenTabsState>((set, get) => {
 
       let nextOpenSet: Set<string> | undefined
       let nextDomainSet: Set<string> | undefined
+      let nextSiteEntrySet: Set<string> | undefined
       if (!tabsUnchanged) {
         nextOpenSet = new Set<string>()
         nextDomainSet = new Set<string>()
+        nextSiteEntrySet = new Set<string>()
         for (let i = 0; i < nextTabs.length; i++) {
           const entry = nextTabs[i]!
           const key = canonicalizeOpenUrl(entry.url)
           if (key) nextOpenSet.add(key)
           if (entry.domainGroup) nextDomainSet.add(entry.domainGroup)
+          if (entry.siteEntryKey) nextSiteEntrySet.add(entry.siteEntryKey)
         }
       }
 
@@ -301,6 +428,7 @@ export const useOpenTabsStore = create<OpenTabsState>((set, get) => {
               tabs: nextTabs,
               openUrlSet: nextOpenSet,
               openDomainSet: nextDomainSet,
+              openSiteEntrySet: nextSiteEntrySet,
             }),
         ...(othersUnchanged
           ? {}
@@ -332,6 +460,7 @@ export const useOpenTabsStore = create<OpenTabsState>((set, get) => {
     tabs: [],
     openUrlSet: new Set<string>(),
     openDomainSet: new Set<string>(),
+    openSiteEntrySet: new Set<string>(),
     otherNewTabIds: [],
     dismissedOtherNewTabs: false,
 

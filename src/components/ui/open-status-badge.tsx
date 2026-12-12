@@ -2,12 +2,25 @@ import * as React from "react"
 import { cn } from "@/lib/utils"
 import {
   canonicalizeOpenUrl,
+  getOpenSiteEntryKey,
   useOpenTabsStore,
 } from "@/stores/open-tabs-store"
 
-export function useIsUrlOpen(url: string): boolean {
+export function useIsUrlOpen(
+  url: string,
+  options?: { matchSiteEntry?: boolean }
+): boolean {
+  const matchSiteEntry = Boolean(options?.matchSiteEntry)
   const key = React.useMemo(() => canonicalizeOpenUrl(url), [url])
-  return useOpenTabsStore((s) => (key ? s.openUrlSet.has(key) : false))
+  const siteEntryKey = React.useMemo(
+    () => (matchSiteEntry ? getOpenSiteEntryKey(url) : ""),
+    [url, matchSiteEntry]
+  )
+  return useOpenTabsStore(
+    (s) =>
+      (key ? s.openUrlSet.has(key) : false) ||
+      (siteEntryKey ? s.openSiteEntrySet.has(siteEntryKey) : false)
+  )
 }
 
 export const OpenStatusBadge = React.memo(function OpenStatusBadge({

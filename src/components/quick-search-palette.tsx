@@ -17,6 +17,7 @@ import { useHistoryStore } from "@/stores/history-store"
 import { useLockStore } from "@/stores/lock-store"
 import {
   canonicalizeOpenUrl,
+  getOpenSiteEntryKey,
   useOpenTabsStore,
 } from "@/stores/open-tabs-store"
 import {
@@ -95,9 +96,14 @@ function activateOrOpen(item: QuickSearchItem): void {
   }
 
   const targetKey = canonicalizeOpenUrl(item.url)
-  const existing = useOpenTabsStore
-    .getState()
-    .tabs.find((t) => canonicalizeOpenUrl(t.url) === targetKey)
+  const targetSiteEntryKey =
+    item.kind === "bookmark" ? getOpenSiteEntryKey(item.url) : ""
+  const openTabs = useOpenTabsStore.getState().tabs
+  const existing =
+    openTabs.find((t) => canonicalizeOpenUrl(t.url) === targetKey) ??
+    (targetSiteEntryKey
+      ? openTabs.find((t) => t.siteEntryKey === targetSiteEntryKey)
+      : undefined)
   if (existing) {
     void chrome.tabs.update(existing.id, { active: true })
     if (chrome.windows) {
@@ -120,6 +126,7 @@ function QuickSearchInner({ onClose }: { onClose: () => void }) {
 
   const openTabs = useOpenTabsStore((s) => s.tabs)
   const openUrlSet = useOpenTabsStore((s) => s.openUrlSet)
+  const openSiteEntrySet = useOpenTabsStore((s) => s.openSiteEntrySet)
   const starredItems = useStarredStore((s) => s.items)
   const bookmarkFolders = useChromeBookmarksStore((s) => s.folders)
   const looseBookmarks = useChromeBookmarksStore((s) => s.looseBookmarks)
@@ -227,6 +234,7 @@ function QuickSearchInner({ onClose }: { onClose: () => void }) {
         const key = canonicalizeOpenUrl(b.url) || b.url
         if (seenKeys.has(key)) continue
         seenKeys.add(key)
+        const siteEntryKey = getOpenSiteEntryKey(b.url)
         insertTopK(
           topBookmarks,
           {
@@ -235,7 +243,9 @@ function QuickSearchInner({ onClose }: { onClose: () => void }) {
             title: b.title,
             subtitle: folder.title,
             url: b.url,
-            isOpen: openUrlSet.has(key),
+            isOpen:
+              openUrlSet.has(key) ||
+              (Boolean(siteEntryKey) && openSiteEntrySet.has(siteEntryKey)),
             score,
           },
           30
@@ -249,6 +259,7 @@ function QuickSearchInner({ onClose }: { onClose: () => void }) {
       const key = canonicalizeOpenUrl(b.url) || b.url
       if (seenKeys.has(key)) continue
       seenKeys.add(key)
+      const siteEntryKey = getOpenSiteEntryKey(b.url)
       insertTopK(
         topBookmarks,
         {
@@ -257,7 +268,9 @@ function QuickSearchInner({ onClose }: { onClose: () => void }) {
           title: b.title,
           subtitle: extractHostFast(b.url) || "书签栏",
           url: b.url,
-          isOpen: openUrlSet.has(key),
+          isOpen:
+            openUrlSet.has(key) ||
+            (Boolean(siteEntryKey) && openSiteEntrySet.has(siteEntryKey)),
           score,
         },
         30
@@ -295,6 +308,7 @@ function QuickSearchInner({ onClose }: { onClose: () => void }) {
     deferredQuery,
     openTabs,
     openUrlSet,
+    openSiteEntrySet,
     starredItems,
     bookmarkFolders,
     looseBookmarks,

@@ -1,6 +1,7 @@
 import type * as React from "react"
 import {
   canonicalizeOpenUrl,
+  getOpenSiteEntryKey,
   useOpenTabsStore,
 } from "@/stores/open-tabs-store"
 import { normalizeStarUrl } from "@/stores/starred-store"
@@ -17,7 +18,7 @@ function isStandardHttpUrl(url: string): boolean {
 export function openSmartLink(
   e: React.MouseEvent<HTMLAnchorElement>,
   rawUrl: string,
-  options?: { preferExistingTab?: boolean }
+  options?: { preferExistingTab?: boolean; matchSiteEntry?: boolean }
 ): void {
   const trimmed = rawUrl.trim()
   if (!trimmed) return
@@ -34,13 +35,19 @@ export function openSmartLink(
   if (options?.preferExistingTab && !hasModifier) {
     const targetExact = normalizeStarUrl(trimmed).replace(/\/+$/, "")
     const targetCanonical = canonicalizeOpenUrl(trimmed)
+    const targetSiteEntryKey = options?.matchSiteEntry
+      ? getOpenSiteEntryKey(trimmed)
+      : ""
     const openTabs = useOpenTabsStore.getState().tabs
 
     const matched =
       openTabs.find(
         (t) => normalizeStarUrl(t.url).replace(/\/+$/, "") === targetExact
       ) ??
-      openTabs.find((t) => canonicalizeOpenUrl(t.url) === targetCanonical)
+      openTabs.find((t) => canonicalizeOpenUrl(t.url) === targetCanonical) ??
+      (targetSiteEntryKey
+        ? openTabs.find((t) => t.siteEntryKey === targetSiteEntryKey)
+        : undefined)
 
     if (matched) {
       e.preventDefault()
